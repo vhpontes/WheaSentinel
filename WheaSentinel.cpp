@@ -145,7 +145,7 @@ ULONGLONG LoadWheaRecordId() {
 // Consulta HTTP local ao LibreHardwareMonitor (porta 8093)
 std::string FetchLhmJson() {
     std::string result;
-    HINTERNET hSession = WinHttpOpen(L"MonitorHardwareCpp/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY, NULL, NULL, 0);
+    HINTERNET hSession = WinHttpOpen(L"WheaSentinel/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY, NULL, NULL, 0);
     if (!hSession) return result;
 
     WinHttpSetTimeouts(hSession, 500, 500, 500, 500);
@@ -599,7 +599,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     // Trava de instância única
-    HANDLE hMutex = CreateMutexW(NULL, TRUE, L"Global\\MonitorHardwareWheaCppMutex");
+    HANDLE hMutex = CreateMutexW(NULL, TRUE, L"Global\\WheaSentinelCppMutex");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         return 0;
     }
@@ -616,14 +616,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     WNDCLASSEXW wc = { sizeof(WNDCLASSEXW) };
     wc.lpfnWndProc = WndProc;
     wc.hInstance = hInstance;
-    wc.lpszClassName = L"MonitorHardwareWndClass";
+    wc.lpszClassName = L"WheaSentinelWndClass";
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.hbrBackground = CreateSolidBrush(COL_BG);
     RegisterClassExW(&wc);
 
     g_hwndMain = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
-        L"MonitorHardwareWndClass",
+        L"WheaSentinelWndClass",
         L"WheaSentinel  Monitor Térmico & PCIe (C++)",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         20, 20, 412, 408,
@@ -642,4 +642,5 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     if (hMutex) CloseHandle(hMutex);
     return 0;
 }
+
 
