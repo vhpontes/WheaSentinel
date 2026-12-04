@@ -1,4 +1,4 @@
-# Changelog
+﻿# Changelog
 
 Todas as mudanças notáveis neste projeto são documentadas neste arquivo, seguindo o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
@@ -10,7 +10,7 @@ Todas as mudanças notáveis neste projeto são documentadas neste arquivo, segu
 * **Parser Determinístico do JSON (`ExtractTempBySensorId`):** Corrigida a leitura de sensores térmicos no endpoint `http://localhost:8093/data.json` do Libre Hardware Monitor. Como a chave `"Value"` antecede `"SensorId"` dentro de cada objeto folha JSON, o parser agora delimita exatamente o bloco `{ ... }` correspondente ao sensor alvo, corrigindo a ausência de leitura da **AMD Radeon 550** (`/gpu-amd/0/temperature/0`) e evitando leitura cruzada com `Distance to TjMax` na CPU.
 
 ### Alterado
-* **Migração para Diretório Versionado:** Binário e código-fonte consolidados em `C:\Projetos\MonitorHardware\`, mantendo apenas os arquivos dinâmicos de runtime (`historico_erros.log` e `ultimo_recordid_whea.txt`) em `C:\tmp\`.
+* **Migração para Diretório Versionado:** Binário e código-fonte consolidados em `C:\Projetos\WheaSentinel\`, mantendo apenas os arquivos dinâmicos de runtime (`historico_erros.log` e `ultimo_recordid_whea.txt`) em `C:\tmp\`.
 * **Tarefa Agendada sem UAC:** `AutoStart_Painel_Monitor` configurada com `RunLevel Limited` executando diretamente o binário nativo.
 
 ---
@@ -18,8 +18,8 @@ Todas as mudanças notáveis neste projeto são documentadas neste arquivo, segu
 ## [1.0.0] - 2026-12-04
 
 ### Adicionado
-* **Reescrita Completa em C++17 / Win32 API (`MonitorHardware.cpp`):** Portabilidade integral do protótipo PowerShell/WPF para aplicação nativa compilada via MSYS2 UCRT64 (`g++ -mwindows -municode`), reduzindo o consumo de RAM de ~55 MB para `< 6 MB` e eliminando o lançador VBScript (`iniciar_oculto.vbs`).
-* **Trava de Instância Única:** Implementação de `CreateMutexW` (`Global\MonitorHardwareWheaCppMutex`) para impedir múltiplas instâncias simultâneas.
+* **Reescrita Completa em C++17 / Win32 API (`WheaSentinel.cpp`):** Portabilidade integral do protótipo PowerShell/WPF para aplicação nativa compilada via MSYS2 UCRT64 (`g++ -mwindows -municode`), reduzindo o consumo de RAM de ~55 MB para `< 6 MB` e eliminando o lançador VBScript (`iniciar_oculto.vbs`).
+* **Trava de Instância Única:** Implementação de `CreateMutexW` (`Global\WheaSentinelWheaCppMutex`) para impedir múltiplas instâncias simultâneas.
 * **Termômetros Gráficos Duplos (Escala 30 °C – 100 °C):**
   * Barras de temperatura independentes para **CPU Package** e **AMD Radeon 550** renderizadas com GDI *double-buffered* (`BitBlt`).
   * Indicador vertical vermelho de pico máximo e estatísticas contínuas **`Mín | Méd | Máx`**.

@@ -1,6 +1,6 @@
-# Backlog e Roadmap — MonitorHardware
+﻿# Backlog e Roadmap — WheaSentinel
 
-Este documento centraliza as ideias de evolução, melhorias técnicas e ajustes planejados para as próximas versões do **MonitorHardware**.
+Este documento centraliza as ideias de evolução, melhorias técnicas e ajustes planejados para as próximas versões do **WheaSentinel**.
 
 ---
 
@@ -42,7 +42,7 @@ Este documento centraliza as ideias de evolução, melhorias técnicas e ajustes
 
 ## Concluídos (`Done`)
 
-* [x] Porte completo de PowerShell/WPF para C++17 / Win32 API (`MonitorHardware.exe`).
+* [x] Porte completo de PowerShell/WPF para C++17 / Win32 API (`WheaSentinel.exe`).
 * [x] Parser determinístico por bloco JSON `{ ... }` para leitura simultânea de CPU Package e Radeon 550.
 * [x] Termômetros gráficos duplos (30 °C – 100 °C) com marcador vermelho de pico e estatísticas `Mín | Méd | Máx`.
 * [x] Filtro silencioso de eventos WHEA para `VEN_1002&DEV_AAE0` e gravação automática em `C:\tmp\historico_erros.log`.

@@ -1,6 +1,6 @@
-# Política de Versionamento e Fluxo de Release
+﻿# Política de Versionamento e Fluxo de Release
 
-O projeto **MonitorHardware** adota o **Versionamento Semântico ([SemVer 2.0.0](https://semver.org/lang/pt-BR/))** combinado com o padrão **[Conventional Commits](https://www.conventionalcommits.org/pt-br/)**.
+O projeto **WheaSentinel** adota o **Versionamento Semântico ([SemVer 2.0.0](https://semver.org/lang/pt-BR/))** combinado com o padrão **[Conventional Commits](https://www.conventionalcommits.org/pt-br/)**.
 
 ---
 
@@ -32,13 +32,13 @@ Todas as alterações enviadas ao repositório devem seguir o prefixo semântico
 
 Sempre que uma melhoria do `BACKLOG.md` for implementada:
 
-1. **Atualizar o código-fonte** (`MonitorHardware.cpp`) e recompilar o binário:
+1. **Atualizar o código-fonte** (`WheaSentinel.cpp`) e recompilar o binário:
    ```powershell
-   Stop-Process -Name "MonitorHardware" -Force -ErrorAction SilentlyContinue
-   g++ -O2 -std=c++17 -mwindows -municode MonitorHardware.cpp -o MonitorHardware.exe `
+   Stop-Process -Name "WheaSentinel" -Force -ErrorAction SilentlyContinue
+   g++ -O2 -std=c++17 -mwindows -municode WheaSentinel.cpp -o WheaSentinel.exe `
        -luser32 -lgdi32 -lwinhttp -lpdh -lwevtapi -lshell32 -lcomctl32 `
        -static-libgcc -static-libstdc++
-   Start-Process ".\MonitorHardware.exe"
+   Start-Process ".\WheaSentinel.exe"
    ```
 2. **Registrar a alteração** no topo do `CHANGELOG.md` com a nova versão e data, e marcar o item correspondente como concluído no `BACKLOG.md`.
 3. **Atualizar a badge de versão** no `README.md`.

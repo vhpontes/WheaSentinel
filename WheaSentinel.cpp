@@ -624,7 +624,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     g_hwndMain = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         L"MonitorHardwareWndClass",
-        L"Monitor Hardware, WHEA & Críticos (C++)",
+        L"WheaSentinel  Monitor Térmico & PCIe (C++)",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         20, 20, 412, 408,
         NULL, NULL, hInstance, NULL
@@ -642,3 +642,4 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     if (hMutex) CloseHandle(hMutex);
     return 0;
 }
+

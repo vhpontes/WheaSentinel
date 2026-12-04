@@ -1,12 +1,12 @@
-# Arquitetura Técnica e Especificação — MonitorHardware
+﻿# Arquitetura Técnica e Especificação — WheaSentinel
 
 ## 1. Visão Geral da Arquitetura
 
-O `MonitorHardware` foi projetado sob o modelo de **aplicação Win32 pura orientada a eventos**, eliminando camadas intermediárias de interpretação ou frameworks gerenciados. Todo o ciclo de coleta, processamento e renderização ocorre dentro de um único processo nativo com trava de instância única via Mutex global (`Global\MonitorHardwareWheaCppMutex`).
+O `WheaSentinel` foi projetado sob o modelo de **aplicação Win32 pura orientada a eventos**, eliminando camadas intermediárias de interpretação ou frameworks gerenciados. Todo o ciclo de coleta, processamento e renderização ocorre dentro de um único processo nativo com trava de instância única via Mutex global (`Global\WheaSentinelWheaCppMutex`).
 
 ```text
 +-------------------------------------------------------------------------+
-|                        MonitorHardware.exe (Win32)                      |
+|                        WheaSentinel.exe (Win32)                      |
 |                                                                         |
 |  +------------------+   +-------------------+   +--------------------+  |
 |  | WinHTTP Client   |   | Kernel & PDH API  |   | Windows Event Log  |  |

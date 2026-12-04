@@ -1,4 +1,4 @@
-# MonitorHardware (C++ / Win32)
+﻿# WheaSentinel (C++ / Win32)
 
 Monitor flutuante nativo (*Always on Top*) para Windows desenvolvido em **C++17 / Win32 API**, projetado para telemetria térmica em tempo real, acompanhamento de carga de processamento/vídeo e detecção imediata de falhas de barramento PCIe (**WHEA-Logger ID 17**) e eventos críticos do sistema.
 
@@ -38,14 +38,14 @@ Monitor flutuante nativo (*Always on Top*) para Windows desenvolvido em **C++17 
 
 ### Via MSYS2 UCRT64 (`g++`)
 ```powershell
-g++ -O2 -std=c++17 -mwindows -municode MonitorHardware.cpp -o MonitorHardware.exe `
+g++ -O2 -std=c++17 -mwindows -municode WheaSentinel.cpp -o WheaSentinel.exe `
     -luser32 -lgdi32 -lwinhttp -lpdh -lwevtapi -lshell32 -lcomctl32 `
     -static-libgcc -static-libstdc++
 ```
 
 ### Via Visual Studio (`cl.exe` — Developer PowerShell)
 ```powershell
-cl /O2 /EHsc /utf-8 MonitorHardware.cpp /Fe:MonitorHardware.exe /link /SUBSYSTEM:WINDOWS
+cl /O2 /EHsc /utf-8 WheaSentinel.cpp /Fe:WheaSentinel.exe /link /SUBSYSTEM:WINDOWS
 ```
 
 ---
@@ -55,7 +55,7 @@ cl /O2 /EHsc /utf-8 MonitorHardware.cpp /Fe:MonitorHardware.exe /link /SUBSYSTEM
 O executável opera integralmente em espaço de usuário comum (`RunLevel Limited`), dispensando elevação de privilégios no logon:
 
 ```powershell
-$acao = New-ScheduledTaskAction -Execute "C:\Projetos\MonitorHardware\MonitorHardware.exe" -WorkingDirectory "C:\Projetos\MonitorHardware"
+$acao = New-ScheduledTaskAction -Execute "C:\Projetos\WheaSentinel\WheaSentinel.exe" -WorkingDirectory "C:\Projetos\WheaSentinel"
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
 
@@ -67,9 +67,9 @@ Register-ScheduledTask -TaskName "AutoStart_Painel_Monitor" -Action $acao -Trigg
 ## Estrutura do Projeto
 
 ```text
-MonitorHardware/
-├── MonitorHardware.cpp      # Código-fonte completo (Win32 GUI, WinHTTP, PDH e Event Log API)
-├── MonitorHardware.exe      # Binário compilado nativo (x64)
+WheaSentinel/
+├── WheaSentinel.cpp      # Código-fonte completo (Win32 GUI, WinHTTP, PDH e Event Log API)
+├── WheaSentinel.exe      # Binário compilado nativo (x64)
 ├── docs/
 │   ├── ARQUITETURA.md       # Especificação técnica, mapa de sensores e fluxo de eventos
 │   └── VERSIONAMENTO.md     # Política de SemVer, Conventional Commits e fluxo de release
