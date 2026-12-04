@@ -95,3 +95,4 @@ WheaSentinel/
 * **Desenvolvimento e Arquitetura:** Victor Hugo Manata Pontes — [M-Labs (Powered by MANATA)](https://mlabs.tec.br)
 * **Repositório e Perfil:** [@vhpontes](https://github.com/vhpontes) | [LinkedIn](https://www.linkedin.com/in/vhpontes/)
 * **Assistência Técnica:** Desenvolvido em colaboração com Gemini.
+

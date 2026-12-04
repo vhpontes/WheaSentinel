@@ -49,3 +49,4 @@ Sempre que uma melhoria do `BACKLOG.md` for implementada:
    git tag -a v1.1.0 -m "Versão 1.1.0"
    git push origin main --tags
    ```
+

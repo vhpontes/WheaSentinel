@@ -50,3 +50,4 @@ Todas as mudanças notáveis neste projeto são documentadas neste arquivo, segu
 
 ### Adicionado
 * Primeira versão funcional em PowerShell + XAML WPF (*Always on Top*) monitorando CPU, RAM, Intel UHD 770, Radeon 550, eventos WHEA-Logger e falhas críticas via `Get-WinEvent`.
+

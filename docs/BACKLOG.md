@@ -47,3 +47,4 @@ Este documento centraliza as ideias de evolução, melhorias técnicas e ajustes
 * [x] Termômetros gráficos duplos (30 °C – 100 °C) com marcador vermelho de pico e estatísticas `Mín | Méd | Máx`.
 * [x] Filtro silencioso de eventos WHEA para `VEN_1002&DEV_AAE0` e gravação automática em `C:\tmp\historico_erros.log`.
 * [x] Configuração de autostart no logon do Windows sem elevação UAC (`RunLevel Limited`).
+

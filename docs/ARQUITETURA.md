@@ -86,3 +86,4 @@ Utiliza a API nativa `wevtapi.lib` (`EvtQuery` com `EvtQueryReverseDirection`) d
 
 **Autor:** Victor Hugo Manata Pontes — [M-Labs (Powered by MANATA)](https://mlabs.tec.br)  
 **GitHub:** [@vhpontes](https://github.com/vhpontes)
+
