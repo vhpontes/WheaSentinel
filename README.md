@@ -26,6 +26,12 @@ Monitor flutuante nativo (*Always on Top*) para Windows desenvolvido em **C++17 
 
 ---
 
+## Download
+
+O executável pronto (Windows 10/11 x64) fica em **[Releases](https://github.com/vhpontes/WheaSentinel/releases/latest)**. O binário não é versionado no repositório; para gerar o seu, veja [Compilação](#compilação).
+
+---
+
 ## Pré-requisitos
 
 * **Sistema Operacional:** Windows 10 / Windows 11 (x64).
@@ -69,13 +75,12 @@ Register-ScheduledTask -TaskName "AutoStart_Painel_Monitor" -Action $acao -Trigg
 ```text
 WheaSentinel/
 ├── WheaSentinel.cpp      # Código-fonte completo (Win32 GUI, WinHTTP, PDH e Event Log API)
-├── WheaSentinel.exe      # Binário compilado nativo (x64)
 ├── docs/
 │   ├── ARQUITETURA.md       # Especificação técnica, mapa de sensores e fluxo de eventos
-│   └── VERSIONAMENTO.md     # Política de SemVer, Conventional Commits e fluxo de release
-├── BACKLOG.md               # Roadmap e funcionalidades planejadas
-├── CHANGELOG.md             # Histórico detalhado de versões e evoluções
-├── .gitignore               # Ignora arquivos temporários de runtime (*.log, ponteiros e objetos)
+│   ├── VERSIONAMENTO.md     # Política de SemVer, Conventional Commits e fluxo de release
+│   ├── BACKLOG.md           # Roadmap e funcionalidades planejadas
+│   └── CHANGELOG.md         # Histórico detalhado de versões e evoluções
+├── .gitignore               # Ignora arquivos de runtime, objetos e o binário (*.exe)
 └── README.md                # Documentação principal
 ```
 
@@ -85,8 +90,8 @@ WheaSentinel/
 
 * [Arquitetura Técnica e Especificação (`docs/ARQUITETURA.md`)](docs/ARQUITETURA.md)
 * [Política de Versionamento e Release (`docs/VERSIONAMENTO.md`)](docs/VERSIONAMENTO.md)
-* [Histórico de Alterações (`CHANGELOG.md`)](CHANGELOG.md)
-* [Backlog e Roadmap (`BACKLOG.md`)](BACKLOG.md)
+* [Histórico de Alterações (`docs/CHANGELOG.md`)](docs/CHANGELOG.md)
+* [Backlog e Roadmap (`docs/BACKLOG.md`)](docs/BACKLOG.md)
 
 ---
 
