@@ -1,4 +1,4 @@
-#ifndef UNICODE
+﻿#ifndef UNICODE
 #define UNICODE
 #endif
 #ifndef _UNICODE
@@ -52,24 +52,24 @@ void RunHiddenCommand(const std::wstring& cmdLine) {
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     int ans = MessageBoxW(
         NULL,
-        L"Deseja instalar o WheaSentinel v1.3.0 (Monitor Universal Intel/AMD + PCIe)?\n\n"
-        L"O instalador irá:\n"
-        L"• Verificar/instalar o driver de kernel PawnIO (se ausente)\n"
-        L"• Instalar os binários em C:\\Program Files\\WheaSentinel\n"
-        L"• Configurar inicialização automática elevada no logon do Windows",
-        L"WheaSentinel v1.3.0 — Setup (M-Labs / MANATA)",
+        L"Deseja instalar o WheaSentinel v1.4.0 (Monitor Universal Intel/AMD + PCIe)?\n\n"
+        L"O instalador irÃ¡:\n"
+        L"â€¢ Verificar/instalar o driver de kernel PawnIO (se ausente)\n"
+        L"â€¢ Instalar os binÃ¡rios em C:\\Program Files\\WheaSentinel\n"
+        L"â€¢ Configurar inicializaÃ§Ã£o automÃ¡tica elevada no logon do Windows",
+        L"WheaSentinel v1.4.0 â€” Setup (M-Labs / MANATA)",
         MB_YESNO | MB_ICONQUESTION
     );
     if (ans != IDYES) return 0;
 
-    // 1. Encerra instância em execução
+    // 1. Encerra instÃ¢ncia em execuÃ§Ã£o
     RunHiddenCommand(L"taskkill.exe /F /IM WheaSentinel.exe");
 
-    // 2. Cria diretório de destino em Program Files
+    // 2. Cria diretÃ³rio de destino em Program Files
     std::wstring installDir = L"C:\\Program Files\\WheaSentinel";
     CreateDirectoryW(installDir.c_str(), NULL);
 
-    // 3. Extrai os 4 binários embutidos
+    // 3. Extrai os 4 binÃ¡rios embutidos
     bool ok = true;
     ok &= ExtractResourceToFile(101, installDir + L"\\WheaSentinel.exe");
     ok &= ExtractResourceToFile(102, installDir + L"\\PawnIOLib.dll");
@@ -77,11 +77,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     ok &= ExtractResourceToFile(104, installDir + L"\\RyzenSMU.bin");
 
     if (!ok) {
-        MessageBoxW(NULL, L"Falha ao extrair os arquivos para C:\\Program Files\\WheaSentinel.", L"Erro de Instalação", MB_OK | MB_ICONERROR);
+        MessageBoxW(NULL, L"Falha ao extrair os arquivos para C:\\Program Files\\WheaSentinel.", L"Erro de InstalaÃ§Ã£o", MB_OK | MB_ICONERROR);
         return 1;
     }
 
-    // 4. Instala PawnIO automaticamente via PowerShell se o serviço não existir
+    // 4. Instala PawnIO automaticamente via PowerShell se o serviÃ§o nÃ£o existir
     if (!IsPawnIoServiceInstalled()) {
         RunHiddenCommand(
             L"powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \""
@@ -92,7 +92,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         );
     }
 
-    // 5. Registra tarefa agendada com privilégios máximos (RunLevel Highest)
+    // 5. Registra tarefa agendada com privilÃ©gios mÃ¡ximos (RunLevel Highest)
     RunHiddenCommand(
         L"schtasks.exe /Create /F /TN \"WheaSentinel_AutoStart\" "
         L"/TR \"\\\"C:\\Program Files\\WheaSentinel\\WheaSentinel.exe\\\"\" "
@@ -111,9 +111,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     MessageBoxW(
         NULL,
-        L"Instalação concluída com sucesso!\n\nO WheaSentinel já está em execução na área de trabalho.",
-        L"WheaSentinel v1.3.0 — Setup",
+        L"InstalaÃ§Ã£o concluÃ­da com sucesso!\n\nO WheaSentinel jÃ¡ estÃ¡ em execuÃ§Ã£o na Ã¡rea de trabalho.",
+        L"WheaSentinel v1.4.0 â€” Setup",
         MB_OK | MB_ICONINFORMATION
     );
     return 0;
 }
+

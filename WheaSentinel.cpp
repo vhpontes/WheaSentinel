@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <fstream>
 #include <cstring>
+#include <cwctype>
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
@@ -56,9 +57,9 @@ CpuVendor DetectCpuVendor() {
     int regs[4] = { 0 };
     __cpuid(regs, 0);
     char vendor[13] = { 0 };
-    memcpy(vendor + 0, &regs[1], 4); // EBX
-    memcpy(vendor + 4, &regs[3], 4); // EDX
-    memcpy(vendor + 8, &regs[2], 4); // ECX
+    memcpy(vendor + 0, &regs[1], 4);
+    memcpy(vendor + 4, &regs[3], 4);
+    memcpy(vendor + 8, &regs[2], 4);
     if (strcmp(vendor, "GenuineIntel") == 0) return CpuVendor::Intel;
     if (strcmp(vendor, "AuthenticAMD") == 0) return CpuVendor::AMD;
     return CpuVendor::Unknown;
@@ -171,7 +172,6 @@ bool InitPawnIoCpuTelemetry() {
         }
     } else if (g_cpuVendor == CpuVendor::AMD) {
         if (!LoadPawnModuleFile(L"RyzenSMU.bin")) return false;
-        // THM_TCON_CUR_TMP (0x00059800) on AMD Family 17h/19h/1Ah (Ryzen/EPYC)
         ULONG rawTemp = 0;
         if (PawnIoReadAmdSmuReg(0x00059800, rawTemp) && rawTemp != 0 && rawTemp != 0xFFFFFFFF) {
             g_pawnIoReady = true;
@@ -197,7 +197,6 @@ bool ReadCpuTempPawnIo(double& outTemp) {
     } else if (g_cpuVendor == CpuVendor::AMD) {
         ULONG rawTemp = 0;
         if (PawnIoReadAmdSmuReg(0x00059800, rawTemp) && rawTemp != 0 && rawTemp != 0xFFFFFFFF) {
-            // Bits [31:21] = temperature in steps of 0.125 C; Bit 19 = -49 C range offset
             double tempC = ((rawTemp >> 21) & 0x7FF) * 0.125;
             if (rawTemp & (1U << 19)) tempC -= 49.0;
             if (tempC > 0.0 && tempC < 130.0) {
@@ -240,10 +239,8 @@ void DiscoverSystemGpus() {
         for (UINT i = 0; pFactory->EnumAdapters(i, &pAdapter) != DXGI_ERROR_NOT_FOUND; ++i) {
             DXGI_ADAPTER_DESC desc;
             if (SUCCEEDED(pAdapter->GetDesc(&desc))) {
-                // Skip Microsoft Basic Render Driver (0x1414)
                 if (desc.VendorId != 0x1414) {
                     std::wstring rawName(desc.Description);
-                    // Shorten common verbose suffixes for clean UI layout
                     size_t pos;
                     if ((pos = rawName.find(L"Intel(R) ")) != std::wstring::npos) rawName.erase(pos, 9);
                     if ((pos = rawName.find(L" Graphics")) != std::wstring::npos) rawName.erase(pos, 9);
@@ -383,12 +380,123 @@ void ShutdownAmdAdl() {
 }
 
 // ============================================================================
-// UI & Monitor Constants
+// PCIe Device Resolver (WHEA ID 17 XML + Windows Registry Lookup) & Filter
 // ============================================================================
-#define ID_BTN_LOG   101
-#define ID_BTN_ZERAR 102
-#define ID_BTN_LANG  103
-#define ID_TIMER     201
+struct WheaDeviceInfo {
+    std::wstring venDevTag;    // e.g. L"VEN_10DE&DEV_2582"
+    std::wstring friendlyName; // e.g. L"NVIDIA GeForce RTX 3050"
+};
+
+std::wstring ToUpperW(const std::wstring& s) {
+    std::wstring out = s;
+    for (wchar_t& c : out) c = (wchar_t)towupper(c);
+    return out;
+}
+
+std::wstring UnescapeXmlEntities(std::wstring s) {
+    size_t pos = 0;
+    while ((pos = s.find(L"&amp;", pos)) != std::wstring::npos) {
+        s.replace(pos, 5, L"&");
+        pos += 1;
+    }
+    return s;
+}
+
+bool IsWheaDeviceIgnored(const std::wstring& venDevUpper) {
+    if (venDevUpper.empty()) return false;
+    // Built-in benign HDMI audio controller filter
+    if (venDevUpper == L"VEN_1002&DEV_AAE0") return true;
+
+    // Optional user ignore list: C:\tmp\whea_ignore.txt (one VEN_XXXX&DEV_YYYY per line)
+    std::ifstream f("C:\\tmp\\whea_ignore.txt");
+    if (f.is_open()) {
+        std::string line;
+        while (std::getline(f, line)) {
+            while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ')) line.pop_back();
+            if (line.empty() || line[0] == '#') continue;
+            std::wstring wline(line.begin(), line.end());
+            if (ToUpperW(wline) == venDevUpper) return true;
+        }
+    }
+    return false;
+}
+
+std::wstring LookupPciFriendlyNameInRegistry(const std::wstring& venDevUpper) {
+    HKEY hPciRoot = NULL;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Enum\\PCI", 0, KEY_READ, &hPciRoot) != ERROR_SUCCESS) {
+        return L"";
+    }
+
+    std::wstring foundName;
+    wchar_t devKeyName[256];
+    DWORD devIdx = 0;
+    DWORD devNameLen = 256;
+
+    while (RegEnumKeyExW(hPciRoot, devIdx++, devKeyName, &devNameLen, NULL, NULL, NULL, NULL) == ERROR_SUCCESS) {
+        std::wstring keyUpper = ToUpperW(devKeyName);
+        if (keyUpper.find(venDevUpper) != std::wstring::npos) {
+            HKEY hDevKey = NULL;
+            if (RegOpenKeyExW(hPciRoot, devKeyName, 0, KEY_READ, &hDevKey) == ERROR_SUCCESS) {
+                wchar_t instName[256];
+                DWORD instLen = 256;
+                if (RegEnumKeyExW(hDevKey, 0, instName, &instLen, NULL, NULL, NULL, NULL) == ERROR_SUCCESS) {
+                    HKEY hInstKey = NULL;
+                    if (RegOpenKeyExW(hDevKey, instName, 0, KEY_READ, &hInstKey) == ERROR_SUCCESS) {
+                        wchar_t descBuf[512] = {};
+                        DWORD descSize = sizeof(descBuf);
+                        // Prefer FriendlyName, fallback to DeviceDesc
+                        if (RegQueryValueExW(hInstKey, L"FriendlyName", NULL, NULL, reinterpret_cast<LPBYTE>(descBuf), &descSize) != ERROR_SUCCESS) {
+                            descSize = sizeof(descBuf);
+                            RegQueryValueExW(hInstKey, L"DeviceDesc", NULL, NULL, reinterpret_cast<LPBYTE>(descBuf), &descSize);
+                        }
+                        if (descBuf[0] != L'\0') {
+                            std::wstring raw(descBuf);
+                            // Strip INF prefix like "@oem12.inf,%devdesc%;NVIDIA GeForce..."
+                            size_t semi = raw.find_last_of(L';');
+                            foundName = (semi != std::wstring::npos) ? raw.substr(semi + 1) : raw;
+                        }
+                        RegCloseKey(hInstKey);
+                    }
+                }
+                RegCloseKey(hDevKey);
+            }
+            if (!foundName.empty()) break;
+        }
+        devNameLen = 256;
+    }
+
+    RegCloseKey(hPciRoot);
+    return foundName;
+}
+
+WheaDeviceInfo ExtractWheaPciDevice(const std::wstring& rawXml) {
+    WheaDeviceInfo info;
+    std::wstring xmlUpper = ToUpperW(UnescapeXmlEntities(rawXml));
+
+    size_t vPos = xmlUpper.find(L"VEN_");
+    if (vPos != std::wstring::npos && vPos + 17 <= xmlUpper.length()) {
+        // Expect pattern VEN_XXXX&DEV_YYYY (17 chars)
+        std::wstring candidate = xmlUpper.substr(vPos, 17);
+        if (candidate.substr(8, 5) == L"&DEV_") {
+            info.venDevTag = candidate;
+            info.friendlyName = LookupPciFriendlyNameInRegistry(candidate);
+        }
+    }
+    return info;
+}
+
+// ============================================================================
+// UI, System Tray & Monitor Constants
+// ============================================================================
+#define ID_BTN_LOG       101
+#define ID_BTN_ZERAR     102
+#define ID_BTN_LANG      103
+#define ID_TIMER         201
+#define WM_TRAYICON      (WM_USER + 1)
+#define ID_TRAY_SHOW     301
+#define ID_TRAY_CLEAR    302
+#define ID_TRAY_LOG      303
+#define ID_TRAY_EXIT     304
 
 const COLORREF COL_BG        = RGB(30, 30, 30);
 const COLORREF COL_CARD      = RGB(37, 37, 38);
@@ -428,13 +536,20 @@ struct LangPack {
     const wchar_t* btnLang;
     const wchar_t* wheaClearedFmt;
     const wchar_t* critClearedSub;
-    const wchar_t* wheaEventFmt;
+    const wchar_t* wheaEventDevFmt;
+    const wchar_t* wheaEventFallbackFmt;
     const wchar_t* critEventFmt;
     const wchar_t* logCreatedMsg;
+    const wchar_t* trayShowHide;
+    const wchar_t* trayClear;
+    const wchar_t* trayLog;
+    const wchar_t* trayExit;
+    const wchar_t* trayBalloonWheaTitle;
+    const wchar_t* trayBalloonTempTitle;
 };
 
 const LangPack LANG_PT = {
-    L"WheaSentinel — Monitor Universal & PCIe (C++)",
+    L"WheaSentinel — Monitor Universal & PCIe (v1.4.0)",
     L"MONITOR DE DESEMPENHO",
     L"Sensores: Kernel + ADL",
     L"Sensores: Parcial",
@@ -456,13 +571,20 @@ const LangPack LANG_PT = {
     L"EN",
     L"Alertas zerados às %s (DEV_AAE0 filtrado)",
     L"Monitoramento limpo",
+    L"[%s] %s (%s)",
     L"[%s] Erro PCIe detectado (RecordId %llu)",
     L"[%s] Falha Crítica (RecordId %llu)",
-    L"[INFO] Arquivo de log criado."
+    L"[INFO] Arquivo de log criado.",
+    L"Mostrar / Ocultar Painel",
+    L"Zerar Alertas",
+    L"Abrir Log de Eventos",
+    L"Sair",
+    L"WheaSentinel — Alerta de Barramento PCIe!",
+    L"WheaSentinel — Alerta Térmico Crítico!"
 };
 
 const LangPack LANG_EN = {
-    L"WheaSentinel — Universal Hardware & PCIe Monitor",
+    L"WheaSentinel — Universal Hardware & PCIe Monitor (v1.4.0)",
     L"PERFORMANCE MONITOR",
     L"Sensors: Kernel + ADL",
     L"Sensors: Partial",
@@ -484,9 +606,16 @@ const LangPack LANG_EN = {
     L"PT",
     L"Alerts cleared at %s (DEV_AAE0 filtered)",
     L"Monitoring clean",
+    L"[%s] %s (%s)",
     L"[%s] PCIe error detected (RecordId %llu)",
     L"[%s] Critical Failure (RecordId %llu)",
-    L"[INFO] Log file created."
+    L"[INFO] Log file created.",
+    L"Show / Hide Panel",
+    L"Clear Alerts",
+    L"Open Event Log",
+    L"Exit",
+    L"WheaSentinel — PCIe Bus Error Detected!",
+    L"WheaSentinel — Critical Thermal Alert!"
 };
 
 AppLang g_lang = AppLang::EN;
@@ -537,6 +666,7 @@ StatusState g_wheaState = StatusState::Normal;
 StatusState g_critState = StatusState::Normal;
 std::wstring g_wheaTimeStr;
 ULONGLONG g_wheaLastRecId = 0;
+WheaDeviceInfo g_wheaLastDev;
 std::wstring g_critTimeStr;
 ULONGLONG g_critLastRecId = 0;
 std::wstring g_lastTickTime;
@@ -549,7 +679,105 @@ ULONGLONG g_prevIdle = 0, g_prevKernel = 0, g_prevUser = 0;
 HFONT g_fontBold = NULL, g_fontReg = NULL, g_fontSmall = NULL;
 HWND g_hwndMain = NULL, g_btnLog = NULL, g_btnZerar = NULL, g_btnLang = NULL;
 
+// System Tray State
+NOTIFYICONDATAW g_nid = {};
+HICON g_iconGreen = NULL;
+HICON g_iconRed = NULL;
+bool g_trayIsAlert = false;
+bool g_thermalBalloonSent = false;
+
 const wchar_t* LOG_PATH = L"C:\\tmp\\historico_erros.log";
+
+// Create crisp 16x16 circular status icons programmatically (Green = OK, Red = Alert)
+HICON CreateStatusCircleIcon(COLORREF fillCol, COLORREF borderCol) {
+    const int sz = 16;
+    BITMAPV5HEADER bi = {};
+    bi.bV5Size = sizeof(BITMAPV5HEADER);
+    bi.bV5Width = sz;
+    bi.bV5Height = -sz;
+    bi.bV5Planes = 1;
+    bi.bV5BitCount = 32;
+    bi.bV5Compression = BI_BITFIELDS;
+    bi.bV5RedMask   = 0x00FF0000;
+    bi.bV5GreenMask = 0x0000FF00;
+    bi.bV5BlueMask  = 0x000000FF;
+    bi.bV5AlphaMask = 0xFF000000;
+
+    HDC hdcScreen = GetDC(NULL);
+    DWORD* pBits = NULL;
+    HBITMAP hColor = CreateDIBSection(hdcScreen, reinterpret_cast<BITMAPINFO*>(&bi), DIB_RGB_COLORS, reinterpret_cast<void**>(&pBits), NULL, 0);
+    HBITMAP hMask = CreateBitmap(sz, sz, 1, 1, NULL);
+    ReleaseDC(NULL, hdcScreen);
+
+    if (pBits) {
+        DWORD fillARGB   = 0xFF000000 | (GetRValue(fillCol) << 16) | (GetGValue(fillCol) << 8) | GetBValue(fillCol);
+        DWORD borderARGB = 0xFF000000 | (GetRValue(borderCol) << 16) | (GetGValue(borderCol) << 8) | GetBValue(borderCol);
+        for (int y = 0; y < sz; ++y) {
+            for (int x = 0; x < sz; ++x) {
+                double dx = (x + 0.5) - 8.0;
+                double dy = (y + 0.5) - 8.0;
+                double dist = std::sqrt(dx * dx + dy * dy);
+                if (dist <= 5.8) pBits[y * sz + x] = fillARGB;
+                else if (dist <= 7.2) pBits[y * sz + x] = borderARGB;
+                else pBits[y * sz + x] = 0x00000000;
+            }
+        }
+    }
+
+    ICONINFO ii = {};
+    ii.fIcon = TRUE;
+    ii.hbmMask = hMask;
+    ii.hbmColor = hColor;
+    HICON hIcon = CreateIconIndirect(&ii);
+
+    DeleteObject(hColor);
+    DeleteObject(hMask);
+    return hIcon;
+}
+
+void InitSystemTray(HWND hwnd) {
+    g_iconGreen = CreateStatusCircleIcon(RGB(76, 175, 80), RGB(27, 94, 32));
+    g_iconRed   = CreateStatusCircleIcon(RGB(244, 67, 54), RGB(183, 28, 28));
+
+    g_nid.cbSize = sizeof(NOTIFYICONDATAW);
+    g_nid.hWnd = hwnd;
+    g_nid.uID = 1;
+    g_nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    g_nid.uCallbackMessage = WM_TRAYICON;
+    g_nid.hIcon = g_iconGreen;
+    wcscpy_s(g_nid.szTip, L"WheaSentinel — OK");
+    Shell_NotifyIconW(NIM_ADD, &g_nid);
+}
+
+void UpdateSystemTray(bool alertState, const wchar_t* balloonTitle = NULL, const wchar_t* balloonBody = NULL, DWORD balloonFlags = NIIF_ERROR) {
+    g_nid.hIcon = alertState ? g_iconRed : g_iconGreen;
+    g_trayIsAlert = alertState;
+
+    wchar_t tip[128];
+    if (g_cpuTemp.hasValue && g_amdTemp.hasValue) {
+        swprintf_s(tip, L"WheaSentinel | CPU: %.0f°C | GPU: %.0f°C | WHEA: %d", g_cpuTemp.current, g_amdTemp.current, g_novosWhea);
+    } else if (g_cpuTemp.hasValue) {
+        swprintf_s(tip, L"WheaSentinel | CPU: %.0f°C | WHEA: %d", g_cpuTemp.current, g_novosWhea);
+    } else {
+        swprintf_s(tip, L"WheaSentinel | WHEA: %d", g_novosWhea);
+    }
+    wcscpy_s(g_nid.szTip, tip);
+
+    g_nid.uFlags = NIF_ICON | NIF_TIP;
+    if (balloonTitle && balloonBody) {
+        g_nid.uFlags |= NIF_INFO;
+        wcscpy_s(g_nid.szInfoTitle, balloonTitle);
+        wcscpy_s(g_nid.szInfo, balloonBody);
+        g_nid.dwInfoFlags = balloonFlags;
+    }
+    Shell_NotifyIconW(NIM_MODIFY, &g_nid);
+}
+
+void RemoveSystemTray() {
+    Shell_NotifyIconW(NIM_DELETE, &g_nid);
+    if (g_iconGreen) { DestroyIcon(g_iconGreen); g_iconGreen = NULL; }
+    if (g_iconRed)   { DestroyIcon(g_iconRed);   g_iconRed = NULL; }
+}
 
 void SaveLangPref(AppLang lang) {
     HKEY hKey = NULL;
@@ -696,13 +924,20 @@ void CheckSystemEvents(bool initOnly) {
                         g_corteWheaId = recId;
                         SaveWheaRecordId(recId);
 
-                        if (xml.find(L"VEN_1002&amp;DEV_AAE0") == std::wstring::npos &&
-                            xml.find(L"VEN_1002&DEV_AAE0") == std::wstring::npos) {
+                        WheaDeviceInfo dev = ExtractWheaPciDevice(xml);
+                        if (!IsWheaDeviceIgnored(dev.venDevTag)) {
                             g_novosWhea++;
                             g_wheaState = StatusState::Event;
                             g_wheaTimeStr = GetTimestamp(L"TIME");
                             g_wheaLastRecId = recId;
-                            AppendLog(L"[" + GetTimestamp(L"FULL") + L"] [WHEA ID 17] RecordId " + std::to_wstring(recId) + L" | PCIe Device");
+                            g_wheaLastDev = dev;
+
+                            std::wstring devSummary = !dev.friendlyName.empty()
+                                ? (dev.friendlyName + L" (" + dev.venDevTag + L")")
+                                : (!dev.venDevTag.empty() ? dev.venDevTag : L"Unknown PCIe Device");
+
+                            AppendLog(L"[" + GetTimestamp(L"FULL") + L"] [WHEA ID 17] RecordId " + std::to_wstring(recId) + L" | " + devSummary);
+                            UpdateSystemTray(true, L().trayBalloonWheaTitle, devSummary.c_str(), NIIF_ERROR);
                             Beep(1000, 300);
                         }
                     }
@@ -738,6 +973,7 @@ void CheckSystemEvents(bool initOnly) {
                     g_critTimeStr = GetTimestamp(L"TIME");
                     g_critLastRecId = recId;
                     AppendLog(L"[" + GetTimestamp(L"FULL") + L"] [CRITICAL] RecordId " + std::to_wstring(recId));
+                    UpdateSystemTray(true, L().trayBalloonWheaTitle, L"System Critical Event (Level 1)", NIIF_ERROR);
                     Beep(750, 450);
                 }
             }
@@ -774,7 +1010,23 @@ void TickMonitor() {
     UpdatePdhCounters();
     CheckSystemEvents(false);
     g_lastTickTime = GetTimestamp(L"TIME");
-    InvalidateRect(g_hwndMain, NULL, FALSE);
+
+    bool isOverheating = (g_cpuTemp.hasValue && g_cpuTemp.current >= 85.0) || (g_amdTemp.hasValue && g_amdTemp.current >= 85.0);
+    bool isAlert = (g_novosWhea > 0) || (g_novosCrit > 0) || isOverheating;
+
+    if (isOverheating && !g_thermalBalloonSent) {
+        g_thermalBalloonSent = true;
+        wchar_t msg[128];
+        swprintf_s(msg, L"CPU: %.0f°C | GPU: %.0f°C (>= 85°C)", g_cpuTemp.current, g_amdTemp.current);
+        UpdateSystemTray(true, L().trayBalloonTempTitle, msg, NIIF_WARNING);
+    } else {
+        if (!isOverheating) g_thermalBalloonSent = false;
+        UpdateSystemTray(isAlert);
+    }
+
+    if (IsWindowVisible(g_hwndMain)) {
+        InvalidateRect(g_hwndMain, NULL, FALSE);
+    }
 }
 
 void DrawThermometer(HDC hdc, int x, int y, int w, int h, const wchar_t* title, const TempStats& stats) {
@@ -881,7 +1133,6 @@ void PaintWindow(HWND hwnd) {
     const wchar_t* cpuTitle = (g_cpuVendor == CpuVendor::AMD) ? L().cpuThermAmd : L().cpuThermIntel;
     DrawThermometer(hdc, 12, 58, W - 24, 50, cpuTitle, g_cpuTemp);
 
-    // Dynamic GPU slots (0 and 1)
     for (size_t idx = 0; idx < g_gpus.size() && idx < 2; ++idx) {
         int yPos = (idx == 0) ? 116 : 138;
         SelectObject(hdc, g_fontReg);
@@ -916,9 +1167,16 @@ void PaintWindow(HWND hwnd) {
     else wcscpy_s(wheaTitle, L().wheaOkTitle);
     TextOutW(hdc, 20, 227, wheaTitle, (int)wcslen(wheaTitle));
 
-    wchar_t wheaSub[128];
+    wchar_t wheaSub[160];
     if (g_wheaState == StatusState::Event) {
-        swprintf_s(wheaSub, L().wheaEventFmt, g_wheaTimeStr.c_str(), g_wheaLastRecId);
+        if (!g_wheaLastDev.friendlyName.empty()) {
+            std::wstring shortDev = g_wheaLastDev.friendlyName.substr(0, 28);
+            swprintf_s(wheaSub, L().wheaEventDevFmt, g_wheaTimeStr.c_str(), shortDev.c_str(), g_wheaLastDev.venDevTag.c_str());
+        } else if (!g_wheaLastDev.venDevTag.empty()) {
+            swprintf_s(wheaSub, L().wheaEventDevFmt, g_wheaTimeStr.c_str(), L"PCIe Device", g_wheaLastDev.venDevTag.c_str());
+        } else {
+            swprintf_s(wheaSub, L().wheaEventFallbackFmt, g_wheaTimeStr.c_str(), g_wheaLastRecId);
+        }
     } else if (g_wheaState == StatusState::Cleared) {
         swprintf_s(wheaSub, L().wheaClearedFmt, g_wheaTimeStr.c_str());
     } else {
@@ -968,6 +1226,53 @@ void PaintWindow(HWND hwnd) {
     EndPaint(hwnd, &ps);
 }
 
+void ClearAllAlerts(HWND hwnd) {
+    g_novosWhea = 0;
+    g_novosCrit = 0;
+    g_cpuTemp.Reset();
+    g_amdTemp.Reset();
+    g_thermalBalloonSent = false;
+    CheckSystemEvents(true);
+    g_wheaState = StatusState::Cleared;
+    g_wheaTimeStr = GetTimestamp(L"TIME");
+    g_critState = StatusState::Cleared;
+    g_critTimeStr = g_wheaTimeStr;
+    UpdateSystemTray(false);
+    InvalidateRect(hwnd, NULL, FALSE);
+}
+
+void OpenEventLogFile() {
+    if (GetFileAttributesW(LOG_PATH) == INVALID_FILE_ATTRIBUTES) {
+        AppendLog(L"[" + GetTimestamp(L"FULL") + L"] " + std::wstring(L().logCreatedMsg));
+    }
+    ShellExecuteW(NULL, L"open", L"notepad.exe", LOG_PATH, NULL, SW_SHOWNORMAL);
+}
+
+void ToggleWindowVisibility(HWND hwnd) {
+    if (IsWindowVisible(hwnd)) {
+        ShowWindow(hwnd, SW_HIDE);
+    } else {
+        ShowWindow(hwnd, SW_SHOW);
+        SetForegroundWindow(hwnd);
+        InvalidateRect(hwnd, NULL, FALSE);
+    }
+}
+
+void ShowTrayContextMenu(HWND hwnd) {
+    POINT pt;
+    GetCursorPos(&pt);
+    HMENU hMenu = CreatePopupMenu();
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_SHOW,  L().trayShowHide);
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_CLEAR, L().trayClear);
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_LOG,   L().trayLog);
+    AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_EXIT,  L().trayExit);
+
+    SetForegroundWindow(hwnd);
+    TrackPopupMenu(hMenu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, hwnd, NULL);
+    DestroyMenu(hMenu);
+}
+
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE: {
@@ -986,6 +1291,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             SendMessageW(g_btnLog, WM_SETFONT, (WPARAM)g_fontSmall, TRUE);
             SendMessageW(g_btnZerar, WM_SETFONT, (WPARAM)g_fontSmall, TRUE);
 
+            InitSystemTray(hwnd);
             SetTimer(hwnd, ID_TIMER, 2000, NULL);
             TickMonitor();
             return 0;
@@ -994,27 +1300,42 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             if (wParam == ID_TIMER) TickMonitor();
             return 0;
 
+        case WM_TRAYICON:
+            if (lParam == WM_LBUTTONDBLCLK) {
+                ToggleWindowVisibility(hwnd);
+            } else if (lParam == WM_RBUTTONUP) {
+                ShowTrayContextMenu(hwnd);
+            }
+            return 0;
+
+        case WM_SYSCOMMAND:
+            if ((wParam & 0xFFF0) == SC_MINIMIZE) {
+                ShowWindow(hwnd, SW_HIDE);
+                return 0;
+            }
+            break;
+
         case WM_COMMAND:
-            if (LOWORD(wParam) == ID_BTN_LANG) {
-                g_lang = (g_lang == AppLang::PT) ? AppLang::EN : AppLang::PT;
-                SaveLangPref(g_lang);
-                ApplyLanguageUI();
-            } else if (LOWORD(wParam) == ID_BTN_LOG) {
-                if (GetFileAttributesW(LOG_PATH) == INVALID_FILE_ATTRIBUTES) {
-                    AppendLog(L"[" + GetTimestamp(L"FULL") + L"] " + std::wstring(L().logCreatedMsg));
-                }
-                ShellExecuteW(NULL, L"open", L"notepad.exe", LOG_PATH, NULL, SW_SHOWNORMAL);
-            } else if (LOWORD(wParam) == ID_BTN_ZERAR) {
-                g_novosWhea = 0;
-                g_novosCrit = 0;
-                g_cpuTemp.Reset();
-                g_amdTemp.Reset();
-                CheckSystemEvents(true);
-                g_wheaState = StatusState::Cleared;
-                g_wheaTimeStr = GetTimestamp(L"TIME");
-                g_critState = StatusState::Cleared;
-                g_critTimeStr = g_wheaTimeStr;
-                InvalidateRect(hwnd, NULL, FALSE);
+            switch (LOWORD(wParam)) {
+                case ID_BTN_LANG:
+                    g_lang = (g_lang == AppLang::PT) ? AppLang::EN : AppLang::PT;
+                    SaveLangPref(g_lang);
+                    ApplyLanguageUI();
+                    break;
+                case ID_BTN_LOG:
+                case ID_TRAY_LOG:
+                    OpenEventLogFile();
+                    break;
+                case ID_BTN_ZERAR:
+                case ID_TRAY_CLEAR:
+                    ClearAllAlerts(hwnd);
+                    break;
+                case ID_TRAY_SHOW:
+                    ToggleWindowVisibility(hwnd);
+                    break;
+                case ID_TRAY_EXIT:
+                    DestroyWindow(hwnd);
+                    break;
             }
             return 0;
 
@@ -1024,6 +1345,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
         case WM_DESTROY:
             KillTimer(hwnd, ID_TIMER);
+            RemoveSystemTray();
             if (g_pdhQuery) PdhCloseQuery(g_pdhQuery);
             ShutdownAmdAdl();
             ShutdownPawnIo();
