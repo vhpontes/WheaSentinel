@@ -3,20 +3,115 @@ name: Build WheaSentinel
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
+
+permissions:
+  contents: write
+
+env:
+  CXXFLAGS: -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode
+  APP_LIBS: -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 -static-libgcc -static-libstdc++
 
 jobs:
   build-windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
       - name: Setup MSYS2 MinGW-w64
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc
-      - name: Compile WheaSentinel.exe
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-binutils
+
+      - name: Resolve version
+        id: ver
         shell: pwsh
         run: |
-          g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp -o WheaSentinel.exe -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 -static-libgcc -static-libstdc++
+          if ("${{ github.ref_type }}" -eq "tag") { $v = "${{ github.ref_name }}" } else { $v = "dev-$("${{ github.sha }}".Substring(0,7))" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Version: $v"
+
+      - name: Check version strings match the tag
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $num = "${{ steps.ver.outputs.version }}".TrimStart('v')
+          $missing = @()
+          foreach ($f in 'WheaSentinel.cpp','installer.cpp') {
+            if (-not (Select-String -Path $f -SimpleMatch $num -Quiet)) { $missing += $f }
+          }
+          if (-not (Select-String -Path CHANGELOG.md -SimpleMatch "[v$num]" -Quiet)) { $missing += 'CHANGELOG.md' }
+          if ($missing) { Write-Error "Version $num not found in: $($missing -join ', ')"; exit 1 }
+
+      - name: Fetch PawnIOLib.dll (from the latest published release)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = gh release list --repo "${{ github.repository }}" --exclude-drafts --limit 20 --json tagName,isPrerelease --jq '[.[] | select(.isPrerelease == false)][0].tagName'
+          if ("${{ github.ref_type }}" -eq "tag" -and $tag -eq "${{ github.ref_name }}") {
+            $tag = gh release list --repo "${{ github.repository }}" --exclude-drafts --limit 20 --json tagName --jq '.[1].tagName'
+          }
+          Write-Host "Taking PawnIOLib.dll from release $tag"
+          gh release download $tag --repo "${{ github.repository }}" --pattern PawnIOLib.dll --clobber
+          if (-not (Test-Path PawnIOLib.dll)) { Write-Error "PawnIOLib.dll not found"; exit 1 }
+
+      - name: Compile WheaSentinel.exe and the installer
+        shell: msys2 {0}
+        run: |
+          set -e
+          g++ $CXXFLAGS WheaSentinel.cpp -o WheaSentinel.exe $APP_LIBS
+          windres installer.rc -O coff -o installer.res
+          g++ $CXXFLAGS installer.cpp installer.res -o "WheaSentinel_Setup_${{ steps.ver.outputs.version }}.exe" -lshell32 -ladvapi32 -static
+          ls -l *.exe
+
+      - name: Package portable ZIP and SHA-256 checksums
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path WheaSentinel.exe,PawnIOLib.dll,IntelMSR.bin,RyzenSMU.bin -DestinationPath "dist/WheaSentinel_Portable_$v.zip"
+          Copy-Item "WheaSentinel_Setup_$v.exe",WheaSentinel.exe,PawnIOLib.dll,IntelMSR.bin,RyzenSMU.bin dist/
+          Push-Location dist
+          Get-ChildItem -File | Sort-Object Name | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower(), $_.Name
+          } | Set-Content -Encoding ascii SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+          Pop-Location
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WheaSentinel-${{ steps.ver.outputs.version }}
+          path: dist/
+
+      - name: Extract release notes from CHANGELOG.md
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $num = "${{ steps.ver.outputs.version }}".TrimStart('v')
+          $lines = Get-Content CHANGELOG.md
+          $start = ($lines | Select-String -SimpleMatch "## [v$num]" | Select-Object -First 1).LineNumber
+          $out = @()
+          for ($i = $start; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '^## \[') { break }
+            $out += $lines[$i]
+          }
+          $out += ""
+          $out += "### SHA-256"
+          $out += '```'
+          $out += Get-Content dist/SHA256SUMS.txt
+          $out += '```'
+          $out | Set-Content -Encoding utf8 release_notes.md
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          gh release create $v (Get-ChildItem dist -File).FullName --repo "${{ github.repository }}" --title "WheaSentinel $v" --notes-file release_notes.md --verify-tag
