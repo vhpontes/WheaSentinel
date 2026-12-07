@@ -242,7 +242,7 @@ DWORD WINAPI FleetDispatchThread(LPVOID lpParam) {
         uc.lpszUrlPath  = path; uc.dwUrlPathLength  = 1024;
 
         if (WinHttpCrackUrl(p->webhookUrl.c_str(), 0, 0, &uc)) {
-            HINTERNET hSess = WinHttpOpen(L"WheaSentinel/2.0.2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+            HINTERNET hSess = WinHttpOpen(L"WheaSentinel/2.1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             if (hSess) {
                 HINTERNET hConn = WinHttpConnect(hSess, host, uc.nPort, 0);
                 if (hConn) {
@@ -288,7 +288,7 @@ void DispatchFleetAlertAsync(const std::wstring& eventType, const std::wstring& 
 
     char jsonBuf[1280];
     snprintf(jsonBuf, sizeof(jsonBuf),
-        "{\"source\":\"WheaSentinel\",\"version\":\"2.0.2\",\"host\":\"%s\",\"timestamp\":\"%s\","
+        "{\"source\":\"WheaSentinel\",\"version\":\"2.1.0\",\"host\":\"%s\",\"timestamp\":\"%s\","
         "\"event_type\":\"%s\",\"severity\":\"%s\",\"hardware_id\":\"%s\",\"summary\":\"%s\","
         "\"telemetry\":{\"cpu_pkg_c\":%.1f,\"cpu_hotspot_c\":%.1f,\"gpu_c\":%.1f,\"nvme_max_c\":%.1f},"
         "\"content\":\"[WheaSentinel | %s] %s: %s\"}",
@@ -297,7 +297,7 @@ void DispatchFleetAlertAsync(const std::wstring& eventType, const std::wstring& 
 
     // Syslog PRI 10 (auth/kernel facility=1, severity=2 critical)
     char syslogBuf[1024];
-    snprintf(syslogBuf, sizeof(syslogBuf), "<10>%s %s WheaSentinel[2.0.2]: [%s] [%s] %s (CPU=%.1fC, Hot=%.1fC, GPU=%.1fC, NVMe=%.1fC)",
+    snprintf(syslogBuf, sizeof(syslogBuf), "<10>%s %s WheaSentinel[2.1.0]: [%s] [%s] %s (CPU=%.1fC, Hot=%.1fC, GPU=%.1fC, NVMe=%.1fC)",
              isoTs, hostUtf8.c_str(), sevUtf8.c_str(), typeUtf8.c_str(), sumUtf8.c_str(), cpuPkgC, cpuHotC, gpuC, nvmeC);
 
     FleetAlertPayload* payload = new FleetAlertPayload();
@@ -349,6 +349,9 @@ std::vector<CoreThermalInfo> g_cpuCores;
 int g_hotspotCoreIdx = -1;
 std::wstring g_hotspotCoreLabel = L"";
 double g_hotspotTempC = 0.0;
+// v2.1.0: Intel thermal throttling / PROCHOT currently asserted (IA32_THERM_STATUS / IA32_PACKAGE_THERM_STATUS bits 0 and 2)
+bool g_cpuThrottling = false;
+bool g_cpuThrottleSupported = false;
 
 void DetectCpuInfo() {
     int regs[4] = { 0 };
@@ -537,11 +540,19 @@ bool ReadCpuTempPawnIo(double& outPkgTemp) {
         std::wstring hotLabel;
 
         HANDLE hThread = GetCurrentThread();
+        bool throttling = false;
+        bool throttleRead = false;
+        const ULONG64 THROTTLE_BITS = (1ULL << 0) | (1ULL << 2);  // thermal status | PROCHOT# / FORCEPR# (current, not the sticky logs)
         for (auto& core : g_cpuCores) {
             DWORD_PTR prevMask = SetThreadAffinityMask(hThread, core.affinityMask);
             if (prevMask != 0) {
                 ULONG64 coreMsr = 0;
-                if (PawnIoReadIntelMsr(0x19C, coreMsr) && (coreMsr & (1ULL << 31))) {
+                bool coreOk = PawnIoReadIntelMsr(0x19C, coreMsr);
+                if (coreOk) {
+                    throttleRead = true;
+                    if (coreMsr & THROTTLE_BITS) throttling = true;
+                }
+                if (coreOk && (coreMsr & (1ULL << 31))) {
                     int delta = (int)((coreMsr >> 16) & 0x7F);
                     double tempC = (double)(g_intelTjMax - delta);
                     if (tempC > 0.0 && tempC < 130.0) {
@@ -562,7 +573,14 @@ bool ReadCpuTempPawnIo(double& outPkgTemp) {
 
         ULONG64 pkgMsr = 0;
         double pkgTemp = 0.0;
-        if (PawnIoReadIntelMsr(0x1B1, pkgMsr) && (pkgMsr & (1ULL << 31))) {
+        bool pkgOk = PawnIoReadIntelMsr(0x1B1, pkgMsr);
+        if (pkgOk) {
+            throttleRead = true;
+            if (pkgMsr & THROTTLE_BITS) throttling = true;
+        }
+        g_cpuThrottleSupported = throttleRead;
+        g_cpuThrottling = throttleRead && throttling;
+        if (pkgOk && (pkgMsr & (1ULL << 31))) {
             int delta = (int)((pkgMsr >> 16) & 0x7F);
             double t = (double)(g_intelTjMax - delta);
             if (t > 0.0 && t < 130.0) pkgTemp = t;
@@ -1290,7 +1308,7 @@ struct LangPack {
 };
 
 const LangPack LANG_PT = {
-    L"WheaSentinel — Telemetria, Compliance & Fleet (v2.0.2)",
+    L"WheaSentinel — Telemetria, Compliance & Fleet (v2.1.0)",
     L"MONITOR DE DESEMPENHO",
     L"Sensores: Kernel + GPU",
     L"Sensores: Parcial",
@@ -1339,7 +1357,7 @@ const LangPack LANG_PT = {
 };
 
 const LangPack LANG_EN = {
-    L"WheaSentinel — Telemetry, Compliance & Fleet (v2.0.2)",
+    L"WheaSentinel — Telemetry, Compliance & Fleet (v2.1.0)",
     L"PERFORMANCE MONITOR",
     L"Sensors: Kernel + GPU",
     L"Sensors: Partial",
@@ -2116,7 +2134,7 @@ void ExportComplianceHtmlReport() {
 
     std::wstring body;
     body += L"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>";
-    body += L"<title>WheaSentinel v2.0.2 — Hardware Telemetry &amp; Compliance Audit Report</title>";
+    body += L"<title>WheaSentinel v2.1.0 — Hardware Telemetry &amp; Compliance Audit Report</title>";
     body += L"<style>body{font-family:'Segoe UI',sans-serif;background:#121212;color:#eaeaea;margin:32px;line-height:1.5}"
             L"h1{color:#4fc3f7;margin-bottom:4px}h2{color:#81d4fa;border-bottom:1px solid #333;padding-bottom:6px;margin-top:26px}"
             L".meta{color:#9e9e9e;font-size:13px;margin-bottom:20px}"
@@ -2128,7 +2146,7 @@ void ExportComplianceHtmlReport() {
             L".sha{font-family:Consolas,monospace;background:#1a1a1a;padding:8px 12px;border:1px solid #333;color:#81d4fa;font-size:12px;margin-top:16px}"
             L".footer{margin-top:28px;font-size:12px;color:#888;border-top:1px solid #2e2e2e;padding-top:12px}</style></head><body>";
 
-    body += L"<h1>WheaSentinel v2.0.2 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
+    body += L"<h1>WheaSentinel v2.1.0 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
     body += L"<div class='meta'>Host: <strong>" + std::wstring(compName) + L"</strong> | Generated: <strong>" + genTs + L"</strong> | Uptime: <strong>" + comp.uptimeStr + L"</strong></div>";
 
     bool compliant = (g_novosWhea == 0 && g_novosCrit == 0);
@@ -2399,6 +2417,7 @@ void TickMonitor() {
     BYTE newEvents = 0;
     if (g_novosWhea > wheaBefore) newEvents |= HIST_EV_WHEA;
     if (g_novosCrit > critBefore) newEvents |= HIST_EV_CRIT;
+    if (g_cpuThrottling) newEvents |= HIST_EV_THROTTLE;
     RecordDayHistory(newEvents);
     RelayoutDayChartsIfNeeded(g_hwndMain);
     g_lastTickTime = GetTimestamp(L"TIME");
@@ -2536,13 +2555,14 @@ void PaintWindow(HWND hwnd) {
         off += CHART_STEP;
     }
 
-    wchar_t cpuThermTitle[96];
+    wchar_t cpuThermTitle[160];
     const wchar_t* baseCpuTitle = (g_cpuVendor == CpuVendor::AMD) ? L().cpuThermAmd : L().cpuThermIntel;
     if (!g_hotspotCoreLabel.empty() && g_hotspotTempC > 0.0) {
         swprintf_s(cpuThermTitle, L"%s [%s: %.0f°]", baseCpuTitle, g_hotspotCoreLabel.c_str(), g_hotspotTempC);
     } else {
         wcscpy_s(cpuThermTitle, baseCpuTitle);
     }
+    if (g_cpuThrottling) wcscat_s(cpuThermTitle, L" | PROCHOT");
     DrawThermometer(hdc, 12, 58 + off, W - 24, 50, cpuThermTitle, g_cpuTemp, g_cfg.cpuAlertC);
     if (charts) {
         DrawDayChart(hdc, 12, 116 + off, W - 24, CHART_H, CT().cpuTemp, HS_CPU_TEMP, -1,
@@ -2810,7 +2830,7 @@ struct SettingsText {
 };
 
 const SettingsText SETTINGS_PT = {
-    L"Configura\u00e7\u00f5es \u2014 WheaSentinel v2.0.2",
+    L"Configura\u00e7\u00f5es \u2014 WheaSentinel v2.1.0",
     L"Limiares e Leitura [Thresholds]",
     L"Intervalo de leitura (ms, 500\u201310000)",
     L"Alerta de CPU (\u00b0C, 50\u2013115)",
@@ -2844,7 +2864,7 @@ const SettingsText SETTINGS_PT = {
 };
 
 const SettingsText SETTINGS_EN = {
-    L"Settings \u2014 WheaSentinel v2.0.2",
+    L"Settings \u2014 WheaSentinel v2.1.0",
     L"Thresholds & Polling [Thresholds]",
     L"Polling interval (ms, 500\u201310000)",
     L"CPU alert (\u00b0C, 50\u2013115)",
@@ -3269,7 +3289,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     double maxNv = 0.0;
                     for (const auto& d : g_nvmeDrives) if (d.online && d.currentC > maxNv) maxNv = d.currentC;
                     DispatchFleetAlertAsync(L"FLEET_TEST_PING", L"INFO",
-                                            L"WheaSentinel v2.0.2 connectivity test alert",
+                                            L"WheaSentinel v2.1.0 connectivity test alert",
                                             L"TEST_OK", g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current, maxNv);
                     break;
                 }
