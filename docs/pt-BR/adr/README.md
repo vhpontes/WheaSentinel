@@ -1,0 +1,10 @@
+# Registros de Decisão Arquitetural (ADRs)
+
+Este diretório documenta as principais decisões de arquitetura do **WheaSentinel**.
+
+| ADR | Título | Status |
+| :--- | :--- | :--- |
+| [ADR-001](ADR-001-telemetria-autonoma-kernel-gpu.md) | Telemetria Autônoma de Kernel e GPU sem Servidores HTTP Externos | Aceito |
+| [ADR-002](ADR-002-deteccao-universal-cpu-gpu.md) | Detecção Universal de Arquitetura de CPU (__cpuid) e Descoberta Dinâmica de GPUs | Aceito |
+| [ADR-003](ADR-003-resolucao-pcie-registro-e-system-tray.md) | Resolução Automática de Hardware PCIe via Registro e UX de Bandeja do Sistema | Aceito |
+| [ADR-004](ADR-004-telemetria-nvme-ioctl-e-instalador-nativo.md) | Telemetria NVMe Nativa via Storage IOCTL e Instalador Autoextraível em C++17 | Aceito |
