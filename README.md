@@ -1,4 +1,6 @@
-﻿# WheaSentinel (C++ / Win32)
+﻿**Language:** English | [Português (Brasil)](README.pt-BR.md)
+
+# WheaSentinel (C++ / Win32)
 
 Monitor flutuante nativo (*Always on Top*) para Windows desenvolvido em **C++17 / Win32 API**, projetado para telemetria térmica em tempo real, acompanhamento de carga de processamento/vídeo e detecção imediata de falhas de barramento PCIe (**WHEA-Logger ID 17**) e eventos críticos do sistema.
 
