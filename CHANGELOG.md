@@ -9,6 +9,9 @@ All notable changes to **WheaSentinel** are documented in this file.
 - **Intel thermal throttling / PROCHOT detection:** current bits 0 and 2 of `IA32_THERM_STATUS` (per core) and `IA32_PACKAGE_THERM_STATUS`; shown as `| PROCHOT` in the CPU thermometer title and as orange chart markers. Not available on AMD Ryzen.
 - **`[Display] ShowDayCharts`** (default `1`) and a **24h charts under each item** checkbox in the Settings modal. Charts are hidden in OSD mode and the panel resizes to fit them.
 
+### Fixed
+- **NVMe temperature never read:** `IOCTL_STORAGE_QUERY_PROPERTY` used `PropertyId = 54` (`StorageDevicePhysicalTopologyProperty`) instead of `52` (`StorageDeviceTemperatureProperty`), so drives always showed *no S.M.A.R.T. sensor*.
+
 ### Changed
 - Version strings (window title, Settings modal, Compliance report, Webhook / Syslog, WinHTTP user agent, installer and manifest) bumped to `2.1.0`.
 

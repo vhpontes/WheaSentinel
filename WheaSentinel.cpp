@@ -938,7 +938,7 @@ void PollAllStorageDrives() {
         if (hDev == INVALID_HANDLE_VALUE) continue;
 
         WheaStorageQuery tQuery = {};
-        tQuery.PropertyId = 54;
+        tQuery.PropertyId = 52;  // StorageDeviceTemperatureProperty (54 is StorageDevicePhysicalTopologyProperty)
         tQuery.QueryType  = 0;
 
         BYTE outBuf[1024] = {};

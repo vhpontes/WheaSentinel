@@ -14,7 +14,7 @@
    - Enumerates physical cores via `GetLogicalProcessorInformationEx(RelationProcessorCore)`, classifies Intel hybrid cores via `CPUID` leaf `0x1A` (`0x40` = `P-Core`, `0x20` = `E-Core`), polls per-core `IA32_THERM_STATUS` (`0x19C`) using `SetThreadAffinityMask`, and reads AMD SMU/CCD thermal registers (`0x00059800`, `0x00059954`, `0x00059958`) to track the real-time **Hotspot Core**.
 2. **GPU & Multi-Drive NVMe Telemetry:**
    - Enumerates adapters via DXGI (`IDXGIFactory::EnumAdapters`), tracks 3D utilization via PDH (`\GPU Engine(*engtype_3D)\Utilization Percentage`), and polls discrete GPU temperatures via AMD ADL (`atiadlxx.dll`) or NVIDIA NVML (`nvml.dll`).
-   - Polls `\\.\PhysicalDrive0..7` with `GENERIC_READ` using `IOCTL_STORAGE_QUERY_PROPERTY` (`PropertyId = 54`, `StorageDeviceTemperatureProperty`) and reads product model names (`PropertyId = 0`).
+   - Polls `\\.\PhysicalDrive0..7` with `GENERIC_READ` using `IOCTL_STORAGE_QUERY_PROPERTY` (`PropertyId = 52`, `StorageDeviceTemperatureProperty`) and reads product model names (`PropertyId = 0`).
 3. **WHEA PCIe ID 17 Resolver, AER Diagnostics & Ignore List:**
    - Queries `System` event log for `Microsoft-Windows-WHEA-Logger` Event ID `17` and critical system events (`Level=1`).
    - Extracts `VEN_XXXX&DEV_YYYY`, resolves friendly names and link width from `HKLM\SYSTEM\CurrentControlSet\Enum\PCI`, decodes AER error bitmasks (`ErrorStatus` / `CorrectableErrorStatus`), and filters `VEN_1002&DEV_AAE0` plus entries in `C:\tmp\whea_ignore.txt`.
