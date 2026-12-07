@@ -4,7 +4,7 @@
 
 [![Release](https://img.shields.io/github/v/release/vhpontes/WheaSentinel?color=4fc3f7&label=Vers%C3%A3o)](https://github.com/vhpontes/WheaSentinel/releases/latest)
 [![Plataforma](https://img.shields.io/badge/Plataforma-Windows%2010%2F11%20(x64)-0078d7)](#requisitos-e-instalação)
-[![Compliance](https://img.shields.io/badge/Auditoria-SHA--256%20%2B%20SMBIOS-66bb6a)](#principais-recursos-v202)
+[![Compliance](https://img.shields.io/badge/Auditoria-SHA--256%20%2B%20SMBIOS-66bb6a)](#principais-recursos-v210)
 
 Read this documentation in **[English (README.md)](README.md)** | **[Guia de Continuidade para Agentes de IA (AI_HANDOFF.md)](AI_HANDOFF.md)**.
 
@@ -12,6 +12,8 @@ Read this documentation in **[English (README.md)](README.md)** | **[Guia de Con
 
 ## Visão Geral
 O **WheaSentinel** é um monitor nativo Win32 leve e autônomo desenvolvido em C++17 para telemetria térmica, diagnóstico de barramento PCIe e auditoria de conformidade de hardware em tempo real. Ele consulta sensores de CPU (pacote e por núcleo híbrido/CCD), GPU e SSDs NVMe diretamente via interfaces de kernel e APIs nativas do Windows, auditando simultaneamente o Log de Eventos para falhas **WHEA-Logger Event ID 17** (erros PCIe AER) e eventos críticos (`Kernel-Power` / `BugCheck`).
+
+![WheaSentinel v2.1.0 com gráficos de 24h e o modal de configurações](docs/images/wheasentinel-v2.1.0-pt-BR.png)
 
 ## Principais Recursos (v2.1.0)
 - **Gráficos de 24h e Marcas de Throttling:** Um gráfico de 0h a 24h abaixo de cada item monitorado (carga da CPU / RAM, CPU, carga das GPUs, GPU e cada NVMe) com média e pico por minuto, linha do limiar de alerta, marcas de WHEA / crítico / PROCHOT e um CSV de histórico diário que sobrevive a reinícios. Veja [Gráficos de 24 horas](#gráficos-de-24-horas-v210).
@@ -92,7 +94,7 @@ SyslogPort=514
 ## Requisitos e Instalação
 1. **Recomendado (Instalador Bilíngue Autônomo):** Baixe o **`WheaSentinel_Setup_v2.1.0.exe`** na página de [Releases](https://github.com/vhpontes/WheaSentinel/releases/latest) e execute como Administrador. Ele instala em `C:\Program Files\WheaSentinel`, registra a tarefa elevada de logon `WheaSentinel_AutoStart`, cria atalhos no **Menu Iniciar** (pasta `WheaSentinel` com o programa e o desinstalador) e na **Área de Trabalho**, e registra o WheaSentinel em **Programas e Recursos** / **Aplicativos instalados**. Parâmetros: `/pt`, `/en`, `/quiet`.
    - **Desinstalação:** use **Aplicativos instalados**, o atalho **Desinstalar WheaSentinel** no Menu Iniciar ou execute `"C:\Program Files\WheaSentinel\uninstall.exe" /uninstall` (acrescente `/quiet` para remover em silêncio). O driver PawnIO e os relatórios/logs em `C:\tmp` são mantidos.
-2. **Execução Portátil:** Extraia `WheaSentinel.exe`, `PawnIOLib.dll`, `IntelMSR.bin` e `RyzenSMU.bin` na mesma pasta e execute o `WheaSentinel.exe` como Administrador.
+2. **Execução Portátil:** Baixe o **`WheaSentinel_Portable_v2.1.0.zip`** (ou extraia `WheaSentinel.exe`, `PawnIOLib.dll`, `IntelMSR.bin` e `RyzenSMU.bin`) numa pasta e execute o `WheaSentinel.exe` como Administrador. O driver PawnIO precisa estar instalado para as temperaturas da CPU.
 
 ## Compilação a partir do Código-Fonte (MinGW-w64)
 ```powershell
@@ -104,6 +106,43 @@ g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp Wh
 windres installer.rc -O coff -o installer.res
 g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode installer.cpp installer.res -o WheaSentinel_Setup_v2.1.0.exe -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static-libgcc -static-libstdc++
 ```
+
+## Para Técnicos: Solução de Problemas
+Execute o WheaSentinel **como Administrador**. Sem elevação, os sensores de kernel (MSR / SMU da CPU) e as unidades NVMe não podem ser lidos.
+
+| O que aparece | Causa provável | O que fazer |
+| :--- | :--- | :--- |
+| `Sensores: Parcial` no topo | Temperatura da CPU (PawnIO) ou da GPU indisponível | Veja as duas linhas abaixo. |
+| `CPU Intel MSR` / `AMD SMU` mostra *Aguardando driver...* | `PawnIOLib.dll`, `IntelMSR.bin` ou `RyzenSMU.bin` não estão ao lado do `WheaSentinel.exe`, o driver PawnIO não está instalado ou o programa não está elevado | Use o instalador (ele instala o PawnIO) ou mantenha os quatro arquivos juntos na pasta portátil e execute como Administrador. |
+| Sem temperatura da GPU | AMD: `atiadlxx.dll`; NVIDIA: `nvml.dll`. Ambas vêm com o driver de vídeo | Atualize ou reinstale o driver da GPU. GPUs integradas mostram só a carga. |
+| `Armazenamento NVMe: Sem sensor S.M.A.R.T.` | Sem elevação; a unidade está atrás de ponte USB, RAID ou controladora Intel RST/VMD que não repassa `StorageDeviceTemperatureProperty` | Execute como Administrador; em sistemas RST/VMD teste o driver `stornvme` da Microsoft. Versões anteriores à v2.1.0 nunca liam a temperatura do NVMe (id de propriedade errado). |
+| O título do termômetro da CPU mostra `\| PROCHOT` / colunas laranja no gráfico da CPU | A CPU está em *throttling* térmico agora (Intel) | Verifique refrigeração, pasta térmica, curva das ventoinhas e limites de potência. |
+| Colunas vermelhas nos gráficos / alerta `WHEA PCIe (ID 17)` | Um erro PCIe AER foi registrado | Abra o **Log** ou exporte o relatório de **Compliance**: ele informa o dispositivo (`VEN_XXXX&DEV_YYYY`), os bits AER e a largura do link. Reencaixe a placa / riser, teste outro slot, atualize drivers do chipset e a BIOS. |
+| Colunas roxas / alerta `Sistema (Críticos)` | `Kernel-Power 41` ou `BugCheck` (desligamento inesperado / tela azul) | Compare o horário com os gráficos de temperatura e WHEA do mesmo minuto. |
+| Um dispositivo inunda alertas WHEA e é sabidamente inofensivo | — | Menu da bandeja **Ignorar Dispositivo (VEN_XXXX&DEV_YYYY)**; a lista fica em `C:\tmp\whea_ignore.txt`. |
+
+### Arquivos gravados pelo WheaSentinel
+| Arquivo | Conteúdo |
+| :--- | :--- |
+| `config.ini` ao lado do `.exe`, senão `C:\tmp\whea_config.ini` | Todas as configurações |
+| `C:\tmp\WheaSentinel_History_AAAAMMDD.csv` | Média / pico por minuto de cada série e a máscara de eventos (`1` WHEA, `2` crítico, `4` throttling) usada nos gráficos de 24h |
+| `C:\tmp\WheaSentinel_Telemetry_AAAAMMDD.csv` | Telemetria contínua quando o **CSV** está ligado |
+| `C:\tmp\WheaSentinel_Compliance_AAAAMMDD_HHMMSS.html` | Relatório de Compliance com selo SHA-256 |
+| `C:\tmp\historico_erros.log` | Log de eventos WHEA / críticos |
+| `C:\tmp\whea_ignore.txt` | Dispositivos PCIe ignorados |
+
+### Conferindo um download
+Cada release lista o SHA-256 de cada arquivo no `SHA256SUMS.txt` e nas notas do release. No PowerShell:
+```powershell
+Get-FileHash .\WheaSentinel_Setup_v2.1.0.exe -Algorithm SHA256
+```
+
+## Hardware Testado
+| CPU | GPU | Armazenamento | Windows | Situação |
+| :--- | :--- | :--- | :--- | :--- |
+| Intel Core híbrido (núcleos P / E, UHD 770) | AMD Radeon 550 (ADL) | ADATA IM2P33F3A NVMe | Windows 11 x64 | ✅ v2.1.0: CPU por núcleo, GPU, NVMe, gráficos de 24h |
+
+Testou em outra máquina? Abra um **[Relato de hardware](https://github.com/vhpontes/WheaSentinel/issues/new?template=hardware_report.yml)** para a tabela crescer. Bugs vão em **[Relato de bug](https://github.com/vhpontes/WheaSentinel/issues/new?template=bug_report.yml)**.
 
 ## Documentação e Arquitetura
 - **[Guia de Continuidade para Agentes de IA](AI_HANDOFF.md)**

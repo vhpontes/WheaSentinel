@@ -30,27 +30,22 @@ Todas as alterações enviadas ao repositório devem seguir o prefixo semântico
 
 ## 3. Checklist para Publicação de Nova Versão
 
-Sempre que uma melhoria do `BACKLOG.md` for implementada:
+O build e a publicação são automáticos (`.github/workflows/build.yml`). Cada push e cada PR compilam o `WheaSentinel.exe` e o instalador e guardam os arquivos como artefato do Actions.
 
-1. **Atualizar o código-fonte** (`WheaSentinel.cpp`) e recompilar o binário:
+1. **Atualizar o código** e as strings de versão em `WheaSentinel.cpp`, `installer.cpp` e `installer.manifest`, compilar e testar no Windows (como Administrador):
    ```powershell
    Stop-Process -Name "WheaSentinel" -Force -ErrorAction SilentlyContinue
-   g++ -O2 -std=c++17 -mwindows -municode WheaSentinel.cpp -o WheaSentinel.exe `
-       -luser32 -lgdi32 -lwinhttp -lpdh -lwevtapi -lshell32 -lcomctl32 `
+   windres WheaSentinel.rc -O coff -o WheaSentinel.res
+   g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp WheaSentinel.res -o WheaSentinel.exe `
+       -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 `
        -static-libgcc -static-libstdc++
-   Start-Process ".\WheaSentinel.exe"
    ```
-2. **Registrar a alteração** no topo do `CHANGELOG.md` com a nova versão e data, e marcar o item correspondente como concluído no `BACKLOG.md`.
-3. **Atualizar a badge de versão** no `README.md`.
-4. **Criar o commit e a tag Git:**
+2. **Registrar a alteração** no topo do `CHANGELOG.md` com o cabeçalho `## [vX.Y.Z] - AAAA-MM-DD` e atualizar README, ROADMAP e ADRs em EN e PT-BR.
+3. **Commit (código primeiro, documentação depois), PR e merge no `main`.**
+4. **Criar e enviar a tag:**
    ```powershell
-   git add .
-   git commit -m "chore(release): v1.1.0"
-   git tag -a v1.1.0 -m "Versão 1.1.0"
-   git push origin main --tags
+   git pull origin main
+   git tag -a vX.Y.Z -m "vX.Y.Z"
+   git push origin vX.Y.Z
    ```
-5. **Publicar o binário no GitHub Releases** (o `.exe` não é versionado no Git):
-   ```powershell
-   gh release create v1.1.0 .\WheaSentinel.exe --title "v1.1.0" --notes-file docs/CHANGELOG.md
-   ```
-
+5. **O GitHub Actions publica o Release sozinho:** confere se `X.Y.Z` aparece no `WheaSentinel.cpp`, no `installer.cpp` e como `[vX.Y.Z]` no `CHANGELOG.md` (senão para antes de publicar), compila, gera `WheaSentinel_Setup_vX.Y.Z.exe`, `WheaSentinel_Portable_vX.Y.Z.zip` e `SHA256SUMS.txt`, e usa a seção da versão no CHANGELOG como notas do release. O `PawnIOLib.dll` é baixado do último release publicado.

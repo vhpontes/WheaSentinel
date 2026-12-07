@@ -72,6 +72,4 @@ Remove-Item "PawnIOLib.dll", "installer.res" -Force -ErrorAction SilentlyContinu
 - Windows smoke test of the Settings modal (open from button and tray, Save & Apply, Cancel, invalid URL, OSD mode on/off) before tagging `v2.0.2` and publishing `WheaSentinel_Setup_v2.0.2.exe`.
 - Windows test of the v2.0.2 installer: clean install, upgrade over v2.0.1, shortcuts (Start Menu, Desktop, uninstall link), Apps & features entry, `/uninstall` and `/uninstall /quiet`, PawnIO download on a machine without the driver.
 - `updated_english_readme.md` is now redundant with `README.md` and `docs/adr/README.pt-BR.md` duplicates `docs/pt-BR/adr/README.md`; both can be removed.
-- `docs/VERSIONAMENTO.md` / `docs/versioning_policy_english.md` still show the old build command without `-finput-charset=UTF-8` and the new libraries.
-- `.github/workflows/build.yml` runs `g++` in `pwsh` after `msys2/setup-msys2`; MSYS2's `g++` may not be on that shell's `PATH` (use `shell: msys2 {0}`).
 - `WheaSentinel.cpp` still has about 27 older lines with raw UTF-8 accents in PT-BR strings (safe with `-finput-charset=UTF-8`, but not yet converted to `\uXXXX`).

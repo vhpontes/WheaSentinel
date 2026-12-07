@@ -1,0 +1,46 @@
+name: Hardware report / Relato de hardware
+description: Tell us which sensors work on your machine / Conte quais sensores funcionam na sua máquina
+labels: [hardware-report]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: WheaSentinel version / Versão
+    validations:
+      required: true
+  - type: input
+    id: cpu
+    attributes:
+      label: CPU (model / modelo)
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU(s) and driver version / GPU(s) e versão do driver
+  - type: input
+    id: storage
+    attributes:
+      label: NVMe / storage model(s) and controller (stornvme, Intel RST/VMD, RAID...) / Modelo(s) e controladora
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version (winver) / Versão do Windows
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works / O que funciona
+      options:
+        - label: CPU package temperature / Temperatura do pacote da CPU
+        - label: Per-core / CCD temperatures and hotspot / Temperatura por núcleo / CCD e hotspot
+        - label: GPU temperature / Temperatura da GPU
+        - label: GPU load / Carga da GPU
+        - label: NVMe temperature / Temperatura do NVMe
+        - label: 24h charts / Gráficos de 24h
+        - label: PROCHOT / throttling marker (Intel) / Marca de PROCHOT / throttling (Intel)
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes and screenshot / Observações e print
