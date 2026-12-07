@@ -1,7 +1,3 @@
-﻿*.log
-ultimo_recordid_whea.txt
+﻿*.exe
 *.o
 *.obj
-
-# Binários compilados: publicados em GitHub Releases, não versionados
-*.exe

@@ -7,7 +7,6 @@
 #define WIN32_LEAN_AND_MEAN
 
 #include <windows.h>
-#include <winhttp.h>
 #include <pdh.h>
 #include <pdhmsg.h>
 #include <winevt.h>
@@ -19,22 +18,306 @@
 #include <cmath>
 #include <algorithm>
 #include <fstream>
+#include <cstring>
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
-#pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "pdh.lib")
 #pragma comment(lib, "wevtapi.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "comctl32.lib")
+#pragma comment(lib, "advapi32.lib")
 
-// IDs dos controles
+// ============================================================================
+// PawnIO Kernel Driver - Official PawnIOLib.dll Dynamic Client (Intel MSR)
+// ============================================================================
+typedef HRESULT (STDAPICALLTYPE *PFN_pawnio_open)(PHANDLE handle);
+typedef HRESULT (STDAPICALLTYPE *PFN_pawnio_load)(HANDLE handle, const UCHAR* blob, SIZE_T size);
+typedef HRESULT (STDAPICALLTYPE *PFN_pawnio_execute)(HANDLE handle, PCSTR name, const ULONG64* in, SIZE_T in_size, PULONG64 out, SIZE_T out_size, PSIZE_T return_size);
+typedef HRESULT (STDAPICALLTYPE *PFN_pawnio_close)(HANDLE handle);
+
+HMODULE g_hPawnDll = NULL;
+HANDLE g_hPawnIO = NULL;
+PFN_pawnio_open g_pfnPawnOpen = NULL;
+PFN_pawnio_load g_pfnPawnLoad = NULL;
+PFN_pawnio_execute g_pfnPawnExec = NULL;
+PFN_pawnio_close g_pfnPawnClose = NULL;
+bool g_pawnIoReady = false;
+int g_intelTjMax = 100;
+SIZE_T g_msrArgCount = 1;
+
+void LogPawnDiag(const wchar_t* step, HRESULT hr, ULONG64 extra = 0) {
+    CreateDirectoryW(L"C:\\tmp", NULL);
+    char buf[256];
+    sprintf_s(buf, "[PAWNIO-DIAG] %ls | HR=0x%08lX | Extra=0x%llX\r\n", step, (unsigned long)hr, (unsigned long long)extra);
+    std::ofstream f("C:\\tmp\\historico_erros.log", std::ios::app | std::ios::binary);
+    if (f.is_open()) f << buf;
+}
+
+std::wstring GetExeDirectory() {
+    wchar_t path[MAX_PATH] = {};
+    GetModuleFileNameW(NULL, path, MAX_PATH);
+    std::wstring full(path);
+    size_t pos = full.find_last_of(L"\\/");
+    return (pos != std::wstring::npos) ? full.substr(0, pos) : L".";
+}
+
+bool PawnIoReadMsr(ULONG msrIndex, ULONG64& outValue) {
+    if (!g_hPawnIO || !g_pfnPawnExec) return false;
+    ULONG64 outBuf[4] = { 0, 0, 0, 0 };
+    SIZE_T retSize = 0;
+    HRESULT hr = E_FAIL;
+    if (g_msrArgCount == 1) {
+        ULONG64 inA[1] = { msrIndex };
+        hr = g_pfnPawnExec(g_hPawnIO, "ioctl_read_msr", inA, 1, outBuf, 1, &retSize);
+    } else if (g_msrArgCount == 2) {
+        ULONG64 inB[2] = { 0, msrIndex };
+        hr = g_pfnPawnExec(g_hPawnIO, "ioctl_read_msr", inB, 2, outBuf, 1, &retSize);
+    } else {
+        ULONG64 inC[2] = { msrIndex, 0 };
+        hr = g_pfnPawnExec(g_hPawnIO, "ioctl_read_msr", inC, 2, outBuf, 2, &retSize);
+    }
+    if (SUCCEEDED(hr) && retSize >= 1) {
+        outValue = outBuf[0];
+        return true;
+    }
+    return false;
+}
+
+bool InitPawnIoIntelMsr() {
+    g_hPawnDll = LoadLibraryW(L"PawnIOLib.dll");
+    if (!g_hPawnDll) {
+        g_hPawnDll = LoadLibraryW(L"C:\\Program Files\\PawnIO\\PawnIOLib.dll");
+    }
+    if (!g_hPawnDll) {
+        LogPawnDiag(L"LoadLibraryW failed", HRESULT_FROM_WIN32(GetLastError()));
+        return false;
+    }
+
+    g_pfnPawnOpen  = (PFN_pawnio_open)GetProcAddress(g_hPawnDll, "pawnio_open");
+    g_pfnPawnLoad  = (PFN_pawnio_load)GetProcAddress(g_hPawnDll, "pawnio_load");
+    g_pfnPawnExec  = (PFN_pawnio_execute)GetProcAddress(g_hPawnDll, "pawnio_execute");
+    g_pfnPawnClose = (PFN_pawnio_close)GetProcAddress(g_hPawnDll, "pawnio_close");
+
+    if (!g_pfnPawnOpen || !g_pfnPawnLoad || !g_pfnPawnExec) {
+        LogPawnDiag(L"GetProcAddress failed", E_FAIL);
+        return false;
+    }
+
+    HRESULT hrOpen = g_pfnPawnOpen(&g_hPawnIO);
+    if (FAILED(hrOpen) || !g_hPawnIO) {
+        LogPawnDiag(L"pawnio_open failed", hrOpen);
+        return false;
+    }
+
+    std::wstring binPath = GetExeDirectory() + L"\\IntelMSR.bin";
+    std::ifstream file(binPath.c_str(), std::ios::binary | std::ios::ate);
+    if (!file.is_open()) {
+        LogPawnDiag(L"IntelMSR.bin not found", HRESULT_FROM_WIN32(GetLastError()));
+        return false;
+    }
+
+    std::streamsize size = file.tellg();
+    file.seekg(0, std::ios::beg);
+    std::vector<UCHAR> binData((size_t)size);
+    file.read(reinterpret_cast<char*>(binData.data()), size);
+
+    HRESULT hrLoad = g_pfnPawnLoad(g_hPawnIO, binData.data(), binData.size());
+    if (FAILED(hrLoad)) {
+        LogPawnDiag(L"pawnio_load failed", hrLoad, (ULONG64)size);
+        return false;
+    }
+
+    ULONG64 outBuf[4] = { 0, 0, 0, 0 };
+    SIZE_T retSize = 0;
+    HRESULT hrExec = E_FAIL;
+
+    // Combinação A: in={0x19C}, in_size=1, out_size=1
+    ULONG64 inA[1] = { 0x19C };
+    hrExec = g_pfnPawnExec(g_hPawnIO, "ioctl_read_msr", inA, 1, outBuf, 1, &retSize);
+    if (SUCCEEDED(hrExec) && retSize >= 1) {
+        g_msrArgCount = 1;
+    } else {
+        // Combinação B: in={0, 0x19C} (Core 0, MSR), in_size=2, out_size=1
+        ULONG64 inB[2] = { 0, 0x19C };
+        hrExec = g_pfnPawnExec(g_hPawnIO, "ioctl_read_msr", inB, 2, outBuf, 1, &retSize);
+        if (SUCCEEDED(hrExec) && retSize >= 1) {
+            g_msrArgCount = 2;
+        } else {
+            // Combinação C: in={0x19C, 0}, in_size=2, out_size=2
+            ULONG64 inC[2] = { 0x19C, 0 };
+            hrExec = g_pfnPawnExec(g_hPawnIO, "ioctl_read_msr", inC, 2, outBuf, 2, &retSize);
+            if (SUCCEEDED(hrExec) && retSize >= 1) g_msrArgCount = 3;
+        }
+    }
+
+    if (FAILED(hrExec) || retSize == 0) {
+        LogPawnDiag(L"pawnio_execute failed (A/B/C)", hrExec, retSize);
+        return false;
+    }
+
+    ULONG64 targetMsr = 0;
+    if (PawnIoReadMsr(0x1A2, targetMsr)) {
+        int tj = (int)((targetMsr >> 16) & 0xFF);
+        if (tj > 50 && tj <= 130) g_intelTjMax = tj;
+    }
+
+    ULONG64 thermMsr = outBuf[0];
+    if (thermMsr & (1ULL << 31)) {
+        g_pawnIoReady = true;
+        LogPawnDiag(L"PawnIO MSR OK", S_OK, thermMsr);
+        return true;
+    }
+
+    LogPawnDiag(L"Bit 31 invalid in 0x19C", S_FALSE, thermMsr);
+    return false;
+}
+
+bool ReadIntelCpuTempPawnIo(double& outTemp) {
+    if (!g_pawnIoReady) return false;
+    ULONG64 thermMsr = 0;
+    if (PawnIoReadMsr(0x19C, thermMsr)) {
+        if (thermMsr & (1ULL << 31)) {
+            int delta = (int)((thermMsr >> 16) & 0x7F);
+            double tempC = (double)(g_intelTjMax - delta);
+            if (tempC > 0.0 && tempC < 130.0) {
+                outTemp = tempC;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void ShutdownPawnIo() {
+    if (g_hPawnIO && g_pfnPawnClose) {
+        g_pfnPawnClose(g_hPawnIO);
+        g_hPawnIO = NULL;
+    }
+    if (g_hPawnDll) {
+        FreeLibrary(g_hPawnDll);
+        g_hPawnDll = NULL;
+    }
+    g_pawnIoReady = false;
+}
+
+// ============================================================================
+// AMD Display Library (ADL) - Minimal Native Bindings
+// ============================================================================
+#define ADL_OK 0
+#define ADL_MAX_PATH 256
+
+typedef void* (__stdcall *ADL_MAIN_MALLOC_CALLBACK)(int);
+
+struct AdapterInfo {
+    int iSize;
+    int iAdapterIndex;
+    char strUDID[ADL_MAX_PATH];
+    int iBusNumber;
+    int iDeviceNumber;
+    int iFunctionNumber;
+    int iVendorID;
+    char strAdapterName[ADL_MAX_PATH];
+    char strDisplayName[ADL_MAX_PATH];
+    int iPresent;
+    int iExist;
+    char strDriverPath[ADL_MAX_PATH];
+    char strDriverPathExt[ADL_MAX_PATH];
+    char strPNPString[ADL_MAX_PATH];
+    int iOSDisplayIndex;
+};
+
+struct ADLTemperature {
+    int iSize;
+    int iTemperature;
+};
+
+typedef int (*ADL_MAIN_CONTROL_CREATE)(ADL_MAIN_MALLOC_CALLBACK, int);
+typedef int (*ADL_MAIN_CONTROL_DESTROY)();
+typedef int (*ADL_ADAPTER_NUMBEROFADAPTERS_GET)(int*);
+typedef int (*ADL_ADAPTER_ADAPTERINFO_GET)(AdapterInfo*, int);
+typedef int (*ADL_OVERDRIVE5_TEMPERATURE_GET)(int, int, ADLTemperature*);
+
+HMODULE g_hAdlDll = NULL;
+ADL_MAIN_CONTROL_CREATE g_AdlCreate = NULL;
+ADL_MAIN_CONTROL_DESTROY g_AdlDestroy = NULL;
+ADL_ADAPTER_NUMBEROFADAPTERS_GET g_AdlNumAdapters = NULL;
+ADL_ADAPTER_ADAPTERINFO_GET g_AdlAdapterInfo = NULL;
+ADL_OVERDRIVE5_TEMPERATURE_GET g_AdlTempGet = NULL;
+int g_amdAdapterIndex = -1;
+
+void* __stdcall AdlMainMemoryAlloc(int iSize) {
+    return malloc(iSize);
+}
+
+bool InitAmdAdl() {
+    g_hAdlDll = LoadLibraryW(L"atiadlxx.dll");
+    if (!g_hAdlDll) g_hAdlDll = LoadLibraryW(L"atiadlxy.dll");
+    if (!g_hAdlDll) return false;
+
+    g_AdlCreate = (ADL_MAIN_CONTROL_CREATE)GetProcAddress(g_hAdlDll, "ADL_Main_Control_Create");
+    g_AdlDestroy = (ADL_MAIN_CONTROL_DESTROY)GetProcAddress(g_hAdlDll, "ADL_Main_Control_Destroy");
+    g_AdlNumAdapters = (ADL_ADAPTER_NUMBEROFADAPTERS_GET)GetProcAddress(g_hAdlDll, "ADL_Adapter_NumberOfAdapters_Get");
+    g_AdlAdapterInfo = (ADL_ADAPTER_ADAPTERINFO_GET)GetProcAddress(g_hAdlDll, "ADL_Adapter_AdapterInfo_Get");
+    g_AdlTempGet = (ADL_OVERDRIVE5_TEMPERATURE_GET)GetProcAddress(g_hAdlDll, "ADL_Overdrive5_Temperature_Get");
+
+    if (!g_AdlCreate || !g_AdlDestroy || !g_AdlNumAdapters || !g_AdlAdapterInfo || !g_AdlTempGet) {
+        FreeLibrary(g_hAdlDll);
+        g_hAdlDll = NULL;
+        return false;
+    }
+
+    if (g_AdlCreate(AdlMainMemoryAlloc, 1) != ADL_OK) {
+        FreeLibrary(g_hAdlDll);
+        g_hAdlDll = NULL;
+        return false;
+    }
+
+    int numAdapters = 0;
+    if (g_AdlNumAdapters(&numAdapters) == ADL_OK && numAdapters > 0) {
+        std::vector<AdapterInfo> infos(numAdapters);
+        memset(infos.data(), 0, sizeof(AdapterInfo) * numAdapters);
+        if (g_AdlAdapterInfo(infos.data(), sizeof(AdapterInfo) * numAdapters) == ADL_OK) {
+            for (int i = 0; i < numAdapters; i++) {
+                if (infos[i].iVendorID == 1002 || infos[i].iVendorID == 0x1002) {
+                    ADLTemperature temp = { sizeof(ADLTemperature), 0 };
+                    if (g_AdlTempGet(infos[i].iAdapterIndex, 0, &temp) == ADL_OK && temp.iTemperature > 0) {
+                        g_amdAdapterIndex = infos[i].iAdapterIndex;
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool ReadAmdGpuTemp(double& outTemp) {
+    if (g_amdAdapterIndex < 0 || !g_AdlTempGet) return false;
+    ADLTemperature temp = { sizeof(ADLTemperature), 0 };
+    if (g_AdlTempGet(g_amdAdapterIndex, 0, &temp) == ADL_OK && temp.iTemperature > 0) {
+        outTemp = temp.iTemperature / 1000.0;
+        return true;
+    }
+    return false;
+}
+
+void ShutdownAmdAdl() {
+    if (g_AdlDestroy) g_AdlDestroy();
+    if (g_hAdlDll) {
+        FreeLibrary(g_hAdlDll);
+        g_hAdlDll = NULL;
+    }
+}
+
+// ============================================================================
+// UI & Monitor Constants
+// ============================================================================
 #define ID_BTN_LOG   101
 #define ID_BTN_ZERAR 102
 #define ID_BTN_LANG  103
 #define ID_TIMER     201
 
-// Cores do tema escuro
 const COLORREF COL_BG        = RGB(30, 30, 30);
 const COLORREF COL_CARD      = RGB(37, 37, 38);
 const COLORREF COL_TRACK     = RGB(58, 58, 60);
@@ -53,8 +336,8 @@ enum class AppLang { PT, EN };
 struct LangPack {
     const wchar_t* winTitle;
     const wchar_t* headerTitle;
-    const wchar_t* sensorsOk;
-    const wchar_t* sensorsOff;
+    const wchar_t* sensorsFull;
+    const wchar_t* sensorsPartial;
     const wchar_t* cpuThermTitle;
     const wchar_t* gpuThermTitle;
     const wchar_t* statsFmt;
@@ -78,14 +361,14 @@ struct LangPack {
 };
 
 const LangPack LANG_PT = {
-    L"WheaSentinel — Monitor Térmico & PCIe (C++)",
+    L"WheaSentinel — Monitor Autônomo & PCIe (C++)",
     L"MONITOR DE DESEMPENHO",
-    L"Sensores: JSON OK",
-    L"LHM Web Off",
-    L"Termômetro CPU",
-    L"Termômetro Radeon 550",
+    L"Sensores: MSR + ADL",
+    L"Sensores: Parcial",
+    L"Termômetro CPU (Intel MSR)",
+    L"Termômetro Radeon 550 (ADL)",
     L"Mín: %.0f°  |  Méd: %.1f°  |  Máx: %.0f°",
-    L"Mín: --  |  Méd: --  |  Máx: --",
+    L"Aguardando driver PawnIO...",
     L"ALERTA WHEA: %d erro(s) detectado(s)!",
     L"WHEA PCIe (ID 17): 0 novos erros",
     L"Barramento estável (DEV_AAE0 filtrado)",
@@ -105,14 +388,14 @@ const LangPack LANG_PT = {
 };
 
 const LangPack LANG_EN = {
-    L"WheaSentinel — Thermal & PCIe Monitor (C++)",
+    L"WheaSentinel — Autonomous Hardware & PCIe Monitor",
     L"PERFORMANCE MONITOR",
-    L"Sensors: JSON OK",
-    L"LHM Web Off",
-    L"CPU Thermometer",
-    L"Radeon 550 Thermometer",
+    L"Sensors: MSR + ADL",
+    L"Sensors: Partial",
+    L"CPU Thermometer (Intel MSR)",
+    L"Radeon 550 Thermometer (ADL)",
     L"Min: %.0f°  |  Avg: %.1f°  |  Max: %.0f°",
-    L"Min: --  |  Avg: --  |  Max: --",
+    L"Waiting for PawnIO driver...",
     L"WHEA ALERT: %d error(s) detected!",
     L"WHEA PCIe (ID 17): 0 new errors",
     L"Bus stable (DEV_AAE0 filtered)",
@@ -161,8 +444,7 @@ struct TempStats {
     double Avg() const { return count > 0 ? (sum / count) : 0.0; }
 };
 
-// Estado global do monitor
-bool g_lhmOnline = false;
+bool g_adlOnline = false;
 int g_cpuLoad = 0;
 double g_ramUsedGB = 0.0;
 double g_ramTotalGB = 0.0;
@@ -186,44 +468,15 @@ std::wstring g_critTimeStr;
 ULONGLONG g_critLastRecId = 0;
 std::wstring g_lastTickTime;
 
-// PDH para GPU 3D
 PDH_HQUERY g_pdhQuery = NULL;
 PDH_HCOUNTER g_gpuCounter = NULL;
 
-// CPU timing
 ULONGLONG g_prevIdle = 0, g_prevKernel = 0, g_prevUser = 0;
 
-// Fontes e controles
 HFONT g_fontBold = NULL, g_fontReg = NULL, g_fontSmall = NULL;
 HWND g_hwndMain = NULL, g_btnLog = NULL, g_btnZerar = NULL, g_btnLang = NULL;
 
 const wchar_t* LOG_PATH = L"C:\\tmp\\historico_erros.log";
-const wchar_t* WHEA_ID_PATH = L"C:\\tmp\\ultimo_recordid_whea.txt";
-
-void AppendLog(const std::wstring& line) {
-    CreateDirectoryW(L"C:\\tmp", NULL);
-    int len = WideCharToMultiByte(CP_UTF8, 0, line.c_str(), -1, NULL, 0, NULL, NULL);
-    if (len <= 0) return;
-    std::string utf8(len - 1, '\0');
-    WideCharToMultiByte(CP_UTF8, 0, line.c_str(), -1, &utf8[0], len, NULL, NULL);
-
-    std::ofstream f("C:\\tmp\\historico_erros.log", std::ios::app | std::ios::binary);
-    if (f.is_open()) {
-        f << utf8 << "\r\n";
-    }
-}
-
-std::wstring GetTimestamp(const wchar_t* fmt) {
-    SYSTEMTIME st;
-    GetLocalTime(&st);
-    wchar_t buf[64];
-    if (wcscmp(fmt, L"FULL") == 0) {
-        swprintf_s(buf, L"%04d-%02d-%02d %02d:%02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
-    } else {
-        swprintf_s(buf, L"%02d:%02d:%02d", st.wHour, st.wMinute, st.wSecond);
-    }
-    return buf;
-}
 
 void SaveLangPref(AppLang lang) {
     HKEY hKey = NULL;
@@ -251,6 +504,29 @@ AppLang LoadLangPref() {
     return result;
 }
 
+void AppendLog(const std::wstring& line) {
+    CreateDirectoryW(L"C:\\tmp", NULL);
+    int len = WideCharToMultiByte(CP_UTF8, 0, line.c_str(), -1, NULL, 0, NULL, NULL);
+    if (len <= 0) return;
+    std::string utf8(len - 1, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, line.c_str(), -1, &utf8[0], len, NULL, NULL);
+
+    std::ofstream f("C:\\tmp\\historico_erros.log", std::ios::app | std::ios::binary);
+    if (f.is_open()) f << utf8 << "\r\n";
+}
+
+std::wstring GetTimestamp(const wchar_t* fmt) {
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    wchar_t buf[64];
+    if (wcscmp(fmt, L"FULL") == 0) {
+        swprintf_s(buf, L"%04d-%02d-%02d %02d:%02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    } else {
+        swprintf_s(buf, L"%02d:%02d:%02d", st.wHour, st.wMinute, st.wSecond);
+    }
+    return buf;
+}
+
 void SaveWheaRecordId(ULONGLONG id) {
     CreateDirectoryW(L"C:\\tmp", NULL);
     std::ofstream f("C:\\tmp\\ultimo_recordid_whea.txt", std::ios::trunc);
@@ -262,70 +538,6 @@ ULONGLONG LoadWheaRecordId() {
     ULONGLONG id = 0;
     if (f.is_open()) f >> id;
     return id;
-}
-
-// Consulta HTTP local ao LibreHardwareMonitor (porta 8093)
-std::string FetchLhmJson() {
-    std::string result;
-    HINTERNET hSession = WinHttpOpen(L"WheaSentinel/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY, NULL, NULL, 0);
-    if (!hSession) return result;
-
-    WinHttpSetTimeouts(hSession, 500, 500, 500, 500);
-    HINTERNET hConnect = WinHttpConnect(hSession, L"localhost", 8093, 0);
-    if (hConnect) {
-        HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", L"/data.json", NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, 0);
-        if (hRequest) {
-            if (WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-                WinHttpReceiveResponse(hRequest, NULL)) {
-                DWORD dwSize = 0;
-                do {
-                    dwSize = 0;
-                    if (!WinHttpQueryDataAvailable(hRequest, &dwSize) || dwSize == 0) break;
-                    std::vector<char> buffer(dwSize + 1, 0);
-                    DWORD dwDownloaded = 0;
-                    if (WinHttpReadData(hRequest, buffer.data(), dwSize, &dwDownloaded) && dwDownloaded > 0) {
-                        result.append(buffer.data(), dwDownloaded);
-                    }
-                } while (dwSize > 0);
-            }
-            WinHttpCloseHandle(hRequest);
-        }
-        WinHttpCloseHandle(hConnect);
-    }
-    WinHttpCloseHandle(hSession);
-    return result;
-}
-
-// Extrai o valor numérico logo após encontrar o SensorId no JSON
-bool ExtractTempBySensorId(const std::string& json, const std::string& sensorId, double& outTemp) {
-    size_t pos = json.find(sensorId);
-    if (pos == std::string::npos) return false;
-
-    size_t objStart = json.rfind('{', pos);
-    size_t objEnd   = json.find('}', pos);
-    if (objStart == std::string::npos || objEnd == std::string::npos) return false;
-
-    std::string obj = json.substr(objStart, objEnd - objStart + 1);
-    size_t valPos = obj.find("\"Value\"");
-    if (valPos == std::string::npos) return false;
-
-    size_t colon  = obj.find(':', valPos);
-    size_t quote1 = obj.find('"', colon + 1);
-    size_t quote2 = obj.find('"', quote1 + 1);
-    if (quote1 == std::string::npos || quote2 == std::string::npos) return false;
-
-    std::string valStr = obj.substr(quote1 + 1, quote2 - quote1 - 1);
-    std::string numStr;
-    for (char c : valStr) {
-        if ((c >= '0' && c <= '9') || c == '.' || c == ',') {
-            numStr += (c == ',' ? '.' : c);
-        } else if (!numStr.empty()) {
-            break;
-        }
-    }
-    if (numStr.empty()) return false;
-    outTemp = std::stod(numStr);
-    return true;
 }
 
 void UpdateCpuAndRam() {
@@ -356,33 +568,30 @@ void UpdateCpuAndRam() {
     }
 }
 
-void UpdateGpuUsage() {
+void UpdatePdhCounters() {
     if (!g_pdhQuery || !g_gpuCounter) return;
     if (PdhCollectQueryData(g_pdhQuery) != ERROR_SUCCESS) return;
 
     DWORD bufSize = 0, itemCount = 0;
-    PDH_STATUS status = PdhGetFormattedCounterArrayW(g_gpuCounter, PDH_FMT_DOUBLE, &bufSize, &itemCount, NULL);
-    if (status != PDH_MORE_DATA || bufSize == 0) return;
-
-    std::vector<BYTE> buffer(bufSize);
-    auto items = reinterpret_cast<PPDH_FMT_COUNTERVALUE_ITEM_W>(buffer.data());
-    if (PdhGetFormattedCounterArrayW(g_gpuCounter, PDH_FMT_DOUBLE, &bufSize, &itemCount, items) == ERROR_SUCCESS) {
-        double intelSum = 0.0, amdSum = 0.0;
-        for (DWORD i = 0; i < itemCount; i++) {
-            if (items[i].FmtValue.CStatus == ERROR_SUCCESS && items[i].szName) {
-                std::wstring inst(items[i].szName);
-                if (inst.find(L"ven_8086") != std::wstring::npos) intelSum += items[i].FmtValue.doubleValue;
-                if (inst.find(L"ven_1002") != std::wstring::npos) amdSum += items[i].FmtValue.doubleValue;
+    if (PdhGetFormattedCounterArrayW(g_gpuCounter, PDH_FMT_DOUBLE, &bufSize, &itemCount, NULL) == PDH_MORE_DATA && bufSize > 0) {
+        std::vector<BYTE> buffer(bufSize);
+        auto items = reinterpret_cast<PPDH_FMT_COUNTERVALUE_ITEM_W>(buffer.data());
+        if (PdhGetFormattedCounterArrayW(g_gpuCounter, PDH_FMT_DOUBLE, &bufSize, &itemCount, items) == ERROR_SUCCESS) {
+            double intelSum = 0.0, amdSum = 0.0;
+            for (DWORD i = 0; i < itemCount; i++) {
+                if (items[i].FmtValue.CStatus == ERROR_SUCCESS && items[i].szName) {
+                    std::wstring inst(items[i].szName);
+                    if (inst.find(L"ven_8086") != std::wstring::npos) intelSum += items[i].FmtValue.doubleValue;
+                    if (inst.find(L"ven_1002") != std::wstring::npos) amdSum += items[i].FmtValue.doubleValue;
+                }
             }
+            g_intelLoad = (int)std::round(intelSum);
+            g_amdLoad = (int)std::round(amdSum);
         }
-        g_intelLoad = (int)std::round(intelSum);
-        g_amdLoad = (int)std::round(amdSum);
     }
 }
 
-// Consulta eventos no log System via Windows Event Log API
 void CheckSystemEvents(bool initOnly) {
-    // 1. WHEA-Logger ID 17
     EVT_HANDLE hWhea = EvtQuery(NULL, L"System", L"*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and (EventID=17)]]", EvtQueryChannelPath | EvtQueryReverseDirection);
     if (hWhea) {
         EVT_HANDLE events[5];
@@ -410,7 +619,6 @@ void CheckSystemEvents(bool initOnly) {
                         g_corteWheaId = recId;
                         SaveWheaRecordId(recId);
 
-                        // Filtra silenciosamente o áudio HDMI/DP desabilitado
                         if (xml.find(L"VEN_1002&amp;DEV_AAE0") == std::wstring::npos &&
                             xml.find(L"VEN_1002&DEV_AAE0") == std::wstring::npos) {
                             g_novosWhea++;
@@ -428,7 +636,6 @@ void CheckSystemEvents(bool initOnly) {
         EvtClose(hWhea);
     }
 
-    // 2. Eventos Críticos (Level = 1)
     EVT_HANDLE hCrit = EvtQuery(NULL, L"System", L"*[System[(Level=1)]]", EvtQueryChannelPath | EvtQueryReverseDirection);
     if (hCrit) {
         EVT_HANDLE ev = NULL;
@@ -473,20 +680,21 @@ void ApplyLanguageUI() {
 }
 
 void TickMonitor() {
-    std::string json = FetchLhmJson();
-    if (!json.empty()) {
-        double tCpu = 0.0, tAmd = 0.0;
-        bool okCpu = ExtractTempBySensorId(json, "/intelcpu/0/temperature/14", tCpu); // CPU Package
-        bool okAmd = ExtractTempBySensorId(json, "/gpu-amd/0/temperature/0", tAmd);   // GPU Core
-        g_lhmOnline = (okCpu || okAmd);
-        if (okCpu) g_cpuTemp.Add(tCpu);
-        if (okAmd) g_amdTemp.Add(tAmd);
+    double tCpu = 0.0;
+    if (ReadIntelCpuTempPawnIo(tCpu)) {
+        g_cpuTemp.Add(tCpu);
+    }
+
+    double tAmd = 0.0;
+    if (ReadAmdGpuTemp(tAmd)) {
+        g_adlOnline = true;
+        g_amdTemp.Add(tAmd);
     } else {
-        g_lhmOnline = false;
+        g_adlOnline = false;
     }
 
     UpdateCpuAndRam();
-    UpdateGpuUsage();
+    UpdatePdhCounters();
     CheckSystemEvents(false);
     g_lastTickTime = GetTimestamp(L"TIME");
     InvalidateRect(g_hwndMain, NULL, FALSE);
@@ -510,10 +718,9 @@ void DrawThermometer(HDC hdc, int x, int y, int w, int h, const wchar_t* title, 
         wcscpy_s(statsBuf, L().statsEmpty);
     }
     SetTextColor(hdc, COL_MUTED);
-    RECT rcStats = { x + 135, y + 5, x + w - 8, y + 20 };
+    RECT rcStats = { x + 150, y + 5, x + w - 8, y + 20 };
     DrawTextW(hdc, statsBuf, -1, &rcStats, DT_RIGHT | DT_SINGLELINE);
 
-    // Trilho (30 C a 100 C)
     int barX = x + 8, barY = y + 23, barW = w - 16, barH = 8;
     HBRUSH brTrack = CreateSolidBrush(COL_TRACK);
     RECT rcTrack = { barX, barY, barX + barW, barY + barH };
@@ -533,7 +740,6 @@ void DrawThermometer(HDC hdc, int x, int y, int w, int h, const wchar_t* title, 
         FillRect(hdc, &rcBar, brBar);
         DeleteObject(brBar);
 
-        // Marcador vermelho do pico máximo
         int maxX = barX + std::min(barW - 3, (int)(pctMax * barW));
         HBRUSH brPeak = CreateSolidBrush(COL_RED_TXT);
         RECT rcPeak = { maxX, barY - 2, maxX + 3, barY + barH + 2 };
@@ -557,7 +763,6 @@ void PaintWindow(HWND hwnd) {
     int W = rcClient.right;
     int H = rcClient.bottom;
 
-    // Double buffering para evitar cintilação
     HDC hdc = CreateCompatibleDC(hdcWin);
     HBITMAP hbm = CreateCompatibleBitmap(hdcWin, W, H);
     HBITMAP oldBm = (HBITMAP)SelectObject(hdc, hbm);
@@ -568,18 +773,17 @@ void PaintWindow(HWND hwnd) {
 
     SetBkMode(hdc, TRANSPARENT);
 
-    // Cabeçalho
     SelectObject(hdc, g_fontBold);
     SetTextColor(hdc, COL_BLUE);
     TextOutW(hdc, 12, 12, L().headerTitle, (int)wcslen(L().headerTitle));
 
+    bool allSensorsOk = (g_pawnIoReady && g_adlOnline);
     SelectObject(hdc, g_fontSmall);
-    SetTextColor(hdc, g_lhmOnline ? COL_GREEN_TXT : COL_ORANGE);
-    const wchar_t* modoTxt = g_lhmOnline ? L().sensorsOk : L().sensorsOff;
+    SetTextColor(hdc, allSensorsOk ? COL_GREEN_TXT : COL_ORANGE);
+    const wchar_t* modoTxt = allSensorsOk ? L().sensorsFull : L().sensorsPartial;
     RECT rcModo = { 200, 13, W - 12, 28 };
     DrawTextW(hdc, modoTxt, -1, &rcModo, DT_RIGHT | DT_SINGLELINE);
 
-    // Linha CPU / RAM
     SelectObject(hdc, g_fontReg);
     SetTextColor(hdc, COL_MUTED);
     TextOutW(hdc, 12, 36, L"CPU / RAM:", 10);
@@ -597,10 +801,8 @@ void PaintWindow(HWND hwnd) {
     SetTextColor(hdc, cpuCol);
     TextOutW(hdc, 165, 36, cpuBuf, (int)wcslen(cpuBuf));
 
-    // Termômetro CPU
     DrawThermometer(hdc, 12, 58, W - 24, 50, L().cpuThermTitle, g_cpuTemp);
 
-    // Linha Intel UHD 770
     SelectObject(hdc, g_fontReg);
     SetTextColor(hdc, COL_MUTED);
     TextOutW(hdc, 12, 116, L"Intel UHD 770 (GPU 0):", 22);
@@ -610,7 +812,6 @@ void PaintWindow(HWND hwnd) {
     SetTextColor(hdc, COL_TEXT);
     TextOutW(hdc, 165, 116, intelBuf, (int)wcslen(intelBuf));
 
-    // Linha Radeon 550
     SelectObject(hdc, g_fontReg);
     SetTextColor(hdc, COL_MUTED);
     TextOutW(hdc, 12, 138, L"Radeon 550 (GPU 1):", 19);
@@ -624,10 +825,8 @@ void PaintWindow(HWND hwnd) {
     SetTextColor(hdc, (g_amdTemp.hasValue && g_amdTemp.current >= 85.0) ? COL_RED_TXT : COL_TEXT);
     TextOutW(hdc, 165, 138, amdBuf, (int)wcslen(amdBuf));
 
-    // Termômetro Radeon 550
     DrawThermometer(hdc, 12, 160, W - 24, 50, L().gpuThermTitle, g_amdTemp);
 
-    // Caixa WHEA PCIe
     RECT rcWhea = { 12, 220, W - 12, 268 };
     HBRUSH brWhea = CreateSolidBrush(g_novosWhea > 0 ? COL_RED_BG : COL_GREEN_BG);
     FillRect(hdc, &rcWhea, brWhea);
@@ -652,7 +851,6 @@ void PaintWindow(HWND hwnd) {
     SetTextColor(hdc, COL_MUTED);
     TextOutW(hdc, 20, 246, wheaSub, (int)wcslen(wheaSub));
 
-    // Caixa Sistema (Críticos)
     RECT rcCrit = { 12, 276, W - 12, 324 };
     HBRUSH brCrit = CreateSolidBrush(g_novosCrit > 0 ? COL_RED_BG : COL_GREEN_BG);
     FillRect(hdc, &rcCrit, brCrit);
@@ -677,7 +875,6 @@ void PaintWindow(HWND hwnd) {
     SetTextColor(hdc, COL_MUTED);
     TextOutW(hdc, 20, 302, critSub, (int)wcslen(critSub));
 
-    // Rodapé
     wchar_t footerBuf[64];
     if (!g_lastTickTime.empty()) {
         swprintf_s(footerBuf, L().updatedFmt, g_lastTickTime.c_str());
@@ -751,6 +948,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_DESTROY:
             KillTimer(hwnd, ID_TIMER);
             if (g_pdhQuery) PdhCloseQuery(g_pdhQuery);
+            ShutdownAmdAdl();
+            ShutdownPawnIo();
             DeleteObject(g_fontBold);
             DeleteObject(g_fontReg);
             DeleteObject(g_fontSmall);
@@ -761,20 +960,18 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 }
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
-    // Detecta o idioma padrão da interface do Windows
-    LANGID uiLang = GetUserDefaultUILanguage();
     g_lang = LoadLangPref();
 
-    // Trava de instância única
     HANDLE hMutex = CreateMutexW(NULL, TRUE, L"Global\\WheaSentinelCppMutex");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         return 0;
     }
 
+    InitPawnIoIntelMsr();
+    InitAmdAdl();
     g_corteWheaId = LoadWheaRecordId();
     CheckSystemEvents(true);
 
-    // Inicializa contadores PDH das GPUs
     if (PdhOpenQueryW(NULL, 0, &g_pdhQuery) == ERROR_SUCCESS) {
         PdhAddEnglishCounterW(g_pdhQuery, L"\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &g_gpuCounter);
         PdhCollectQueryData(g_pdhQuery);
@@ -809,7 +1006,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     if (hMutex) CloseHandle(hMutex);
     return 0;
 }
-
 
 
 
