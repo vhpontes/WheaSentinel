@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <assemblyIdentity version="1.9.0.0" processorArchitecture="amd64" name="MLabs.WheaSentinel.Setup" type="win32"/>
   <description>WheaSentinel Universal Setup</description>
@@ -10,9 +10,3 @@
     </security>
   </trustInfo>
 </assembly>
-
-
-
-
-
-
