@@ -1,0 +1,49 @@
+name: Bug report / Relato de bug
+description: Something does not work as expected / Algo não funciona como esperado
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: WheaSentinel version / Versão
+      description: "Window title, e.g. v2.1.0 / Título da janela, ex.: v2.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How it runs / Como roda
+      options:
+        - Installer / Instalador
+        - Portable / Portátil
+        - Built from source / Compilado do código
+    validations:
+      required: true
+  - type: dropdown
+    id: elevated
+    attributes:
+      label: Running as Administrator? / Executando como Administrador?
+      options:
+        - "Yes / Sim"
+        - "No / Não"
+        - "Not sure / Não sei"
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware
+      description: "CPU, GPU(s), NVMe model(s), motherboard, Windows version (winver) / CPU, GPU(s), modelo(s) NVMe, placa-mãe, versão do Windows (winver)"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened and what you expected / O que aconteceu e o que você esperava
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshot, history CSV or Compliance report / Print, CSV de histórico ou relatório de Compliance
+      description: "Files are in C:\\tmp (WheaSentinel_History_*.csv, WheaSentinel_Compliance_*.html, historico_erros.log). Remove anything private. / Os arquivos ficam em C:\\tmp. Remova o que for privado."

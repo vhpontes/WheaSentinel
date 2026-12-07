@@ -25,17 +25,22 @@ Every commit in the repository should follow the standardized prefix format:
 
 ## 3. Release Workflow
 
-1. Update the version badge in `README.md` and record all changes under the new version header in `CHANGELOG.md`.
-2. Recompile the release binary in **MSYS2 UCRT64** with `-O2` optimization and static runtime linking:
+Builds and releases are automated by `.github/workflows/build.yml`. Every push and pull request compiles `WheaSentinel.exe` and the installer and keeps them as an Actions artifact.
+
+1. **Update the code** and the version strings in `WheaSentinel.cpp`, `installer.cpp` and `installer.manifest`, then build and test on Windows (elevated):
    ```powershell
-   g++ -O2 -std=c++17 -mwindows -municode WheaSentinel.cpp -o WheaSentinel.exe `
-       -luser32 -lgdi32 -lwinhttp -lpdh -lwevtapi -lshell32 -lcomctl32 `
+   Stop-Process -Name "WheaSentinel" -Force -ErrorAction SilentlyContinue
+   windres WheaSentinel.rc -O coff -o WheaSentinel.res
+   g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp WheaSentinel.res -o WheaSentinel.exe `
+       -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 `
        -static-libgcc -static-libstdc++
    ```
-3. Commit the source code, updated binary, and documentation, then create an annotated Git tag:
+2. **Record the change** at the top of `CHANGELOG.md` under `## [vX.Y.Z] - YYYY-MM-DD` and update README, ROADMAP and ADRs in EN and PT-BR.
+3. **Commit (code first, docs after), open a PR and merge into `main`.**
+4. **Create and push the tag:**
    ```powershell
-   git add -A
-   git commit -m "chore(release): prepare v1.1.0"
-   git tag -a v1.1.0 -m "Release v1.1.0"
-   git push origin main --tags
+   git pull origin main
+   git tag -a vX.Y.Z -m "vX.Y.Z"
+   git push origin vX.Y.Z
    ```
+5. **GitHub Actions publishes the release:** it checks that `X.Y.Z` appears in `WheaSentinel.cpp`, `installer.cpp` and as `[vX.Y.Z]` in `CHANGELOG.md` (and stops before publishing otherwise), builds, produces `WheaSentinel_Setup_vX.Y.Z.exe`, `WheaSentinel_Portable_vX.Y.Z.zip` and `SHA256SUMS.txt`, and uses the version's CHANGELOG section as release notes. `PawnIOLib.dll` is taken from the latest published release.
