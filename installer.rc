@@ -1,0 +1,5 @@
+1 24 "installer.manifest"
+101 RCDATA "WheaSentinel.exe"
+102 RCDATA "PawnIOLib.dll"
+103 RCDATA "IntelMSR.bin"
+104 RCDATA "RyzenSMU.bin"
