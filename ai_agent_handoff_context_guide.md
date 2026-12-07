@@ -1,14 +1,14 @@
-# WheaSentinel — AI Agent Handoff & Context Guide (v2.0.1)
+# WheaSentinel — AI Agent Handoff & Context Guide (v2.0.2)
 
 ## 1. Mission & Project Identity
-- **Repository:** `vhpontes/WheaSentinel` (`main` branch, tag `v2.0.1`)
+- **Repository:** `vhpontes/WheaSentinel` (`main` branch, next tag `v2.0.2`)
 - **Primary Language & Stack:** C++17, native Win32 APIs (`user32`, `gdi32`, `dxgi`, `pdh`, `wevtapi`, `shell32`, `comctl32`, `advapi32`, `bcrypt`, `winhttp`, `ws2_32`), compiled with **MinGW-w64** (`g++` and `windres`).
 - **Design Philosophy:** Zero external HTTP/JSON server dependency, deterministic low-overhead background telemetry, full bilingual support (`EN` and `PT-BR`), and native Win32 UI/UX.
 - **Authors / Attribution:** Victor Hugo Manata Pontes — M-Labs (Powered by MANATA) in collaboration with Gemini.
 
 ---
 
-## 2. Current State (`v2.0.1`)
+## 2. Current State (`v2.0.2`)
 1. **Universal CPU & Per-Core Thermal Telemetry:**
    - Detects CPU vendor via `__cpuid(0)` (`GenuineIntel` vs. `AuthenticAMD`) and loads the signed **PawnIO** kernel driver (`PawnIOLib.dll`) plus signed bytecode modules (`IntelMSR.bin` and `RyzenSMU.bin`).
    - Enumerates physical cores via `GetLogicalProcessorInformationEx(RelationProcessorCore)`, classifies Intel hybrid cores via `CPUID` leaf `0x1A` (`0x40` = `P-Core`, `0x20` = `E-Core`), polls per-core `IA32_THERM_STATUS` (`0x19C`) using `SetThreadAffinityMask`, and reads AMD SMU/CCD thermal registers (`0x00059800`, `0x00059954`, `0x00059958`) to track the real-time **Hotspot Core**.
@@ -19,12 +19,15 @@
    - Queries `System` event log for `Microsoft-Windows-WHEA-Logger` Event ID `17` and critical system events (`Level=1`).
    - Extracts `VEN_XXXX&DEV_YYYY`, resolves friendly names and link width from `HKLM\SYSTEM\CurrentControlSet\Enum\PCI`, decodes AER error bitmasks (`ErrorStatus` / `CorrectableErrorStatus`), and filters `VEN_1002&DEV_AAE0` plus entries in `C:\tmp\whea_ignore.txt`.
 4. **Native Settings Modal, `config.ini`, Click-Through OSD & CSV Recorder:**
-   - Native dark-themed Win32 Settings modal (`SettingsWndProc`) accessible from the `Cfg`/`Config` button or System Tray (`Settings (Modal)` / `Configurações (Modal)`), persisted to `config.ini` (in the executable directory or `C:\tmp\whea_config.ini`).
+   - Native dark-themed Win32 Settings modal (`SettingsWndProc`, see ADR-009) accessible from the `Cfg` (EN) / `Config` (PT-BR) button or System Tray (`Settings (Modal)` / `Configurações (Modal)`), persisted to `config.ini` (in the executable directory or `C:\tmp\whea_config.ini`).
+   - Built at runtime with `CreateWindowExW` (no `.rc` dialog); owner-disabled modal with `IsDialogMessageW` keyboard navigation; **Save & Apply** validates (Webhook URL `http(s)://`, Syslog host), clamps ranges, writes every key, then calls `LoadOrCreateConfig()` + `ApplyRuntimeConfig()` (shared with tray **Reload config.ini**).
+   - **History note:** v2.0.1 announced this modal, but its commit left `WheaSentinel.cpp` identical to v2.0.0. The code actually ships in v2.0.2.
    - Supports borderless click-through OSD mode (`WS_EX_LAYERED | WS_EX_TRANSPARENT`), continuous CSV logging (`C:\tmp\WheaSentinel_Telemetry_YYYYMMDD.csv`), and hot-reloading.
 5. **SHA-256 Compliance Reports & Fleet Alerting (`[Fleet]`):**
    - Exports dark-themed HTML compliance reports (`C:\tmp\WheaSentinel_Compliance_YYYYMMDD_HHMMSS.html`) with SMBIOS firmware info, OS build, UEFI Secure Boot state, thermal policy table, per-core table, WHEA/AER history, and a Windows CNG (`bcrypt.dll`) **SHA-256** integrity seal.
    - Dispatches asynchronous (`CreateThread`) HTTP/HTTPS JSON webhooks (`winhttp.dll`) and UDP Syslog messages (`ws2_32.dll`) for WHEA ID 17, critical events, and thermal breaches.
-6. **Bilingual Setup (`WheaSentinel_Setup_v2.0.1.exe`):**
+6. **Bilingual Setup & Uninstaller (`WheaSentinel_Setup_v2.0.2.exe`, see ADR-010):**
+   - Installs to `C:\Program Files\WheaSentinel`, registers the `WheaSentinel_AutoStart` logon task (`/RL HIGHEST`), creates native `IShellLinkW` shortcuts (Start Menu folder + Public Desktop, launching the task) and the `HKLM\...\Uninstall\WheaSentinel` entry; copies itself to `uninstall.exe` for `/uninstall [/quiet]`. Flags: `/pt`, `/en`, `/quiet`.
    - Auto-detects Windows UI language (`GetUserDefaultUILanguage()`) with `/pt` and `/en` CLI flags and `\uXXXX` Unicode escapes to avoid codepage *mojibake*.
 
 ---
@@ -37,15 +40,16 @@ Set-Location "C:\Projetos\WheaSentinel"
 
 # 1. Stop running instance and compile WheaSentinel.exe
 Stop-Process -Name "WheaSentinel" -Force -ErrorAction SilentlyContinue
-g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp -o WheaSentinel.exe `
+windres WheaSentinel.rc -O coff -o WheaSentinel.res
+g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp WheaSentinel.res -o WheaSentinel.exe `
     -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 `
     -static-libgcc -static-libstdc++
 
 # 2. Compile standalone UAC installer (requires PawnIOLib.dll temporarily in working dir)
 Copy-Item "C:\Program Files\PawnIO\PawnIOLib.dll" -Destination ".\PawnIOLib.dll" -Force
 windres installer.rc -O coff -o installer.res
-g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode installer.cpp installer.res -o WheaSentinel_Setup_v2.0.1.exe `
-    -luser32 -lshell32 -ladvapi32 -static-libgcc -static-libstdc++
+g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode installer.cpp installer.res -o WheaSentinel_Setup_v2.0.2.exe `
+    -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static-libgcc -static-libstdc++
 Remove-Item "PawnIOLib.dll", "installer.res" -Force -ErrorAction SilentlyContinue
 ```
 
@@ -57,5 +61,14 @@ Remove-Item "PawnIOLib.dll", "installer.res" -Force -ErrorAction SilentlyContinu
 - `README.md` / `README.pt-BR.md`: Bilingual overview, features, INI reference, build commands, and documentation links.
 - `CHANGELOG.md`: Chronological release log.
 - `ROADMAP.md` / `ROADMAP.pt-BR.md`: Completed milestones and future planned work.
-- `docs/adr/` & `docs/pt-BR/adr/`: Architecture Decision Records (`ADR-001` through `ADR-008`) kept synchronized across English and Portuguese.
+- `docs/adr/` & `docs/pt-BR/adr/`: Architecture Decision Records (`ADR-001` through `ADR-010`) kept synchronized across English and Portuguese.
 - **Documentation Rule:** Whenever adding features or changing behavior, update **both** English (`README.md`, `ROADMAP.md`, `docs/adr/`) and Portuguese (`README.pt-BR.md`, `ROADMAP.pt-BR.md`, `docs/pt-BR/adr/`) docs along with `CHANGELOG.md` and `AI_HANDOFF.md`.
+- **Tooling Rule:** Never write Markdown through PowerShell double-quoted strings (the backtick escapes corrupted `AI_HANDOFF.md` and ADR-007 before v2.0.2). Read the current file before overwriting, and change code first (build + test on Windows), docs second.
+
+## 5. Open Items After v2.0.2
+- Windows smoke test of the Settings modal (open from button and tray, Save & Apply, Cancel, invalid URL, OSD mode on/off) before tagging `v2.0.2` and publishing `WheaSentinel_Setup_v2.0.2.exe`.
+- Windows test of the v2.0.2 installer: clean install, upgrade over v2.0.1, shortcuts (Start Menu, Desktop, uninstall link), Apps & features entry, `/uninstall` and `/uninstall /quiet`, PawnIO download on a machine without the driver.
+- `updated_english_readme.md` is now redundant with `README.md` and `docs/adr/README.pt-BR.md` duplicates `docs/pt-BR/adr/README.md`; both can be removed.
+- `docs/VERSIONAMENTO.md` / `docs/versioning_policy_english.md` still show the old build command without `-finput-charset=UTF-8` and the new libraries.
+- `.github/workflows/build.yml` runs `g++` in `pwsh` after `msys2/setup-msys2`; MSYS2's `g++` may not be on that shell's `PATH` (use `shell: msys2 {0}`).
+- `WheaSentinel.cpp` still has about 27 older lines with raw UTF-8 accents in PT-BR strings (safe with `-finput-charset=UTF-8`, but not yet converted to `\uXXXX`).

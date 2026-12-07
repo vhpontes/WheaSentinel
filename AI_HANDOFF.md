@@ -1,23 +1,35 @@
-# AI Handoff Guide — WheaSentinel (v2.0.1)
+# AI Handoff Guide — WheaSentinel (v2.0.2)
+
+> Short version. The full context guide is **[ai_agent_handoff_context_guide.md](ai_agent_handoff_context_guide.md)**.
 
 ## Project Overview
-**WheaSentinel** (hpontes/WheaSentinel) is a native C++17 / Win32 hardware telemetry monitor, PCIe WHEA-Logger Event ID 17 and AER auditor, continuous CSV recorder, borderless click-through OSD overlay, and SHA-256 signed HTML Compliance report generator for Windows 10/11 (x64).
+**WheaSentinel** (`vhpontes/WheaSentinel`) is a native C++17 / Win32 hardware telemetry monitor, PCIe WHEA-Logger Event ID 17 and AER auditor, continuous CSV recorder, borderless click-through OSD overlay, fleet alert forwarder, and SHA-256 signed HTML Compliance report generator for Windows 10/11 (x64).
 
 ## Core Architecture & Source Files
-- WheaSentinel.cpp: Main application (2.0.1) with universal CPU telemetry via **PawnIO** (IntelMSR.bin per-core P-Core/E-Core + RyzenSMU.bin SMU/CCDs), DXGI + PDH + ADL (tiadlxx.dll) / NVML (
-vml.dll) GPU monitoring, GENERIC_READ NVMe S.M.A.R.T. temperature IOCTL (\\.\PhysicalDrive0..7), PCIe registry device & AER bitmask decoder, CSV telemetry writer, click-through OSD mode (WS_EX_LAYERED | WS_EX_TRANSPARENT), [Fleet] JSON Webhook (winhttp.dll) + UDP Syslog (ws2_32.dll), SHA-256 HTML Compliance report (crypt.dll), and native Win32 Settings modal (SettingsWndProc).
-- installer.cpp & installer.manifest: Bilingual (PT-BR / EN) elevated installer (WheaSentinel_AutoStart) with GetUserDefaultUILanguage() detection, /pt and /en flags, and \uXXXX Unicode escapes.
+- `WheaSentinel.cpp`: Main application (v2.0.2) in a single file:
+  - universal CPU telemetry via **PawnIO** (`IntelMSR.bin` per-core P-Core / E-Core, `RyzenSMU.bin` SMU / CCDs);
+  - GPU monitoring via DXGI + PDH + AMD ADL (`atiadlxx.dll`) / NVIDIA NVML (`nvml.dll`);
+  - NVMe S.M.A.R.T. temperature via `GENERIC_READ` storage IOCTL (`\\.\PhysicalDrive0..7`);
+  - PCIe registry device resolver and AER bitmask decoder for WHEA ID 17;
+  - CSV telemetry writer and click-through OSD mode (`WS_EX_LAYERED | WS_EX_TRANSPARENT`);
+  - `[Fleet]` JSON Webhook (`winhttp.dll`) and UDP Syslog (`ws2_32.dll`);
+  - SHA-256 HTML Compliance report (`bcrypt.dll`);
+  - native Win32 **Settings modal** (`SettingsWndProc`, `ShowSettingsModal`, `SaveSettingsFromModal`, `ApplyRuntimeConfig`).
+- `installer.cpp`, `installer.rc` & `installer.manifest`: bilingual (PT-BR / EN) elevated installer (`WheaSentinel_AutoStart`) with `GetUserDefaultUILanguage()` detection, `/pt`, `/en` and `/quiet` flags, `\uXXXX` Unicode escapes, native Start Menu / Desktop shortcuts, Programs and Features entry, and a self-copy `uninstall.exe` (`/uninstall`). Build with `-lole32 -luuid`.
 
 ## Bilingual Documentation Map
-- **English (EN):** README.md, ROADMAP.md, CHANGELOG.md, docs/adr/README.md, and docs/adr/ADR-001 through ADR-008.
-- **Portuguese (PT-BR):** README.pt-BR.md, ROADMAP.pt-BR.md, docs/pt-BR/adr/README.md, and docs/pt-BR/adr/ADR-001 through ADR-008.
+- **English (EN):** `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `docs/adr/README.md`, `docs/adr/ADR-001` through `ADR-010`.
+- **Portuguese (PT-BR):** `README.pt-BR.md`, `ROADMAP.pt-BR.md`, `docs/pt-BR/adr/README.md`, `docs/pt-BR/adr/ADR-001` through `ADR-010`.
 
-## Build & Release Commands (MinGW-w64)
-`powershell
-g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp -o WheaSentinel.exe -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 -static-libgcc -static-libstdc++
-`",
-    ",
-    
-1. Preserve language parity between EN and PT-BR files when adding features, roadmap items, or ADRs.
-2. Avoid raw non-ASCII characters in C++ string literals that may suffer codepage mojibake; use \uXXXX escapes in wide strings and pass -finput-charset=UTF-8 to g++.
-3. Credit Victor Hugo Manata Pontes — M-Labs (Powered by MANATA) when appropriate in project documentation and reports.
+## Build Command (MinGW-w64)
+```powershell
+windres WheaSentinel.rc -O coff -o WheaSentinel.res
+g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp WheaSentinel.res -o WheaSentinel.exe -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 -static-libgcc -static-libstdc++
+```
+
+## Rules for Agents
+1. Read the current file before editing it; do code (`.cpp` / installer), build and Windows test first, then docs.
+2. Preserve language parity between EN and PT-BR files when adding features, roadmap items, or ADRs.
+3. Avoid raw non-ASCII characters in new C++ wide-string literals; use `\uXXXX` escapes and pass `-finput-charset=UTF-8` to g++.
+4. Do not generate Markdown through PowerShell double-quoted strings: the backtick is an escape character there and has already corrupted this file and ADR-007 once (`` `a ``, `` `b ``, `` `n ``, `` `0 `` were eaten). Write files with a single-quoted here-string (`@' ... '@`) or an editor.
+5. Credit Victor Hugo Manata Pontes — M-Labs (Powered by MANATA) where appropriate in documentation and reports.

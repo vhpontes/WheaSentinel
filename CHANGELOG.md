@@ -2,6 +2,24 @@
 
 All notable changes to **WheaSentinel** are documented in this file.
 
+## [v2.0.2] - 2026-12-07
+### Fixed
+- **Settings Modal now actually ships:** v2.0.1 announced the native Settings modal, but its source never reached `WheaSentinel.cpp` (the v2.0.1 commit left the file identical to v2.0.0). v2.0.2 implements `SettingsWndProc`: a dark-themed, owner-disabled modal covering every `[Thresholds]`, `[Display]`, `[Alerts]`, `[Telemetry]`, and `[Fleet]` key, with range clamping, Webhook URL / Syslog host validation, `Enter` / `Esc` / `Tab` keyboard navigation, live **Save & Apply**, and an **Open config.ini** shortcut.
+- Added the `Cfg` / `Config` panel button and the **Settings (Modal)** / **Configurações (Modal)** tray entry; PT-BR modal strings use `\uXXXX` escapes.
+- Bumped stale version strings (window title, Compliance report, Webhook JSON `version`, Syslog tag, WinHTTP user agent, installer prompts) to `2.0.2`.
+
+### Installer
+- **Fixed broken Start Menu shortcut and PawnIO auto-install:** both passed `$env:ProgramData` / `$env:TEMP` inside single quotes to PowerShell, so the paths were never expanded and the steps failed silently.
+- **Native shortcuts via `IShellLinkW`:** `Start Menu\Programs\WheaSentinel\` (app + uninstall links) and a Public Desktop shortcut, resolved with `SHGetKnownFolderPath`; app shortcuts launch the elevated `WheaSentinel_AutoStart` task (no UAC prompt). The pre-v2.0.2 Start Menu link is cleaned up.
+- **Programs and Features entry** (`HKLM\...\Uninstall\WheaSentinel`: name, version, publisher, icon, size, install location, uninstall strings).
+- **Uninstaller:** the setup copies itself to `uninstall.exe`; `/uninstall [/quiet]` stops the app, deletes the task, shortcuts, files, and registry entries, keeping the PawnIO driver and `C:\tmp` data. Added `/quiet` for unattended install. Installer build now links `-lole32 -luuid`.
+
+### Application Icon
+- Added an original application icon (`WheaSentinel.ico`, 16–256 px: dark tile, blue shield, green pulse line) embedded via the new `WheaSentinel.rc` in `WheaSentinel.exe` (window, taskbar, Start Menu / Desktop shortcuts, Apps & features) and via `installer.rc` in the setup / `uninstall.exe`. The app build now runs `windres WheaSentinel.rc -O coff -o WheaSentinel.res` and links `WheaSentinel.res`.
+
+### Documentation
+- Restored the English `README.md` (it had been overwritten with the PT-BR text), documented the Settings Modal in both READMEs, added ADR-009 (EN / PT-BR), fixed the PT-BR ADR index (missing ADR-007) and the `0x` hex literals lost in ADR-007, and rewrote the corrupted `AI_HANDOFF.md`.
+
 ## [v2.0.1] - 2026-12-07
 ### Added
 - **Native Win32 Settings Modal (`SettingsWndProc`):** Added an in-app dark-themed configuration modal (`Cfg` / `Config` button and System Tray menu) with **Save & Apply** live reload and `config.ini` synchronization.

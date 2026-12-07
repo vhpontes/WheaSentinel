@@ -1,0 +1,11 @@
+# ADR-010: Native Installer Shortcuts, Programs and Features Registration, and Self-Copy Uninstaller
+
+- **Status:** Accepted (Implemented in v2.0.2)
+- **Context:** Up to v2.0.1, `installer.cpp` created its only shortcut by running PowerShell with `'$env:ProgramData\...'` in single quotes. PowerShell does not expand variables inside single quotes, so the Start Menu link was never created, and the hidden window hid the failure. The PawnIO download had the same bug with `'$env:TEMP\...'`. The setup also had no Desktop shortcut, no **Programs and Features** entry, and no way to uninstall.
+- **Decision:**
+  1. Create `.lnk` files natively with COM `IShellLinkW` + `IPersistFile` and resolve folders with `SHGetKnownFolderPath` (`FOLDERID_CommonPrograms`, `FOLDERID_PublicDesktop`, `FOLDERID_ProgramFiles`) instead of shelling out to PowerShell. Shortcuts go in `Start Menu\Programs\WheaSentinel\` (app + uninstall) and on the Public Desktop.
+  2. App shortcuts keep targeting `schtasks.exe /run /tn "WheaSentinel_AutoStart"` (minimized), so the panel opens elevated through the `/RL HIGHEST` task without a UAC prompt; the icon comes from `WheaSentinel.exe`.
+  3. Register `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WheaSentinel` (64-bit view) with `DisplayName`, `DisplayVersion`, `Publisher` (M-Labs (Powered by MANATA)), `DisplayIcon`, `InstallLocation`, `EstimatedSize`, `UninstallString`, `QuietUninstallString`, `NoModify`, and `NoRepair`.
+  4. Use one binary for both roles: the setup copies itself to `uninstall.exe`; `/uninstall [/quiet]` kills the process, deletes the task, shortcuts (both language variants), files, the uninstall key, and `HKCU\Software\WheaSentinel`, then removes itself through a detached `cmd.exe` after a short delay. The PawnIO driver (possibly shared with other tools) and the `C:\tmp` reports and logs are kept on purpose.
+  5. Keep PowerShell only for the PawnIO download, with `Join-Path $env:TEMP ...` so the path is expanded.
+- **Consequences:** Standard Windows install and uninstall behavior with no new runtime dependencies. The installer build command gains `-lole32 -luuid`. The `uninstall.exe` copy embeds the payload, so it doubles the disk footprint (about 6 MB). Shortcuts are per-machine, but the logon task belongs to the user who ran the setup.

@@ -11,6 +11,7 @@
 - [x] **v1.8.0 — Continuous CSV Telemetry, Click-Through OSD & Full INI Config:** Added background CSV telemetry logging, borderless click-through OSD overlay mode, and hot-reloadable `config.ini` settings.
 - [x] **v1.9.0 — Per-Core CPU Thermal & Hybrid Topology:** Added physical core topology mapping, Intel P-Core/E-Core classification (`CPUID 0x1A`), per-core MSR/CCD hotspot tracking, and bilingual Unicode-safe setup.
 - [x] **v2.0.0 & v2.0.1 — Fleet Telemetry & Native Settings Modal:** Added asynchronous JSON Webhook (`winhttp.dll`) and UDP Syslog (`ws2_32.dll`) alert forwarding plus a native Win32 Settings modal dialog with live **Save & Apply**.
+- [x] **v2.0.2 — Settings Modal Delivered:** Shipped the native Win32 Settings modal (`SettingsWndProc`) missing from the v2.0.1 source, with validation, keyboard navigation, live **Save & Apply**, a complete installer (Start Menu / Desktop shortcuts, Programs and Features entry, `/uninstall`), and bilingual documentation fixes.
 
 ## Future Explorations
 - [ ] **v2.1.0 — Per-Core Graph & Thermal Throttling History:** Optional sparkline/history view of per-core thermal spikes and PROCHOT/thermal throttling events.
