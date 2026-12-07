@@ -36,13 +36,27 @@
 #pragma comment(lib, "bcrypt.lib")
 
 // ============================================================================
-// Configuration (config.ini)
+// Expanded Configuration (config.ini)
 // ============================================================================
 struct SentinelConfig {
+    // [Thresholds]
     int pollIntervalMs = 2000;
     double cpuAlertC   = 85.0;
     double gpuAlertC   = 85.0;
     double nvmeAlertC  = 70.0;
+    // [Display]
+    bool startMinimized = false;
+    bool alwaysOnTop    = true;
+    int windowX         = 20;
+    int windowY         = 20;
+    bool osdMode        = false;
+    int osdOpacity      = 215; // 80..255
+    // [Alerts]
+    bool enableBeep         = true;
+    bool enableTrayBalloons = true;
+    // [Telemetry]
+    bool enableCsvLog   = false;
+    int csvIntervalSec  = 5;
 };
 
 SentinelConfig g_cfg;
@@ -62,14 +76,34 @@ std::wstring GetConfigIniPath() {
     return L"C:\\tmp\\whea_config.ini";
 }
 
+void WriteIniInt(const wchar_t* sec, const wchar_t* key, int val, const std::wstring& path) {
+    wchar_t buf[32];
+    swprintf_s(buf, L"%d", val);
+    WritePrivateProfileStringW(sec, key, buf, path.c_str());
+}
+
 void LoadOrCreateConfig() {
     std::wstring iniPath = GetConfigIniPath();
     if (GetFileAttributesW(iniPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        WritePrivateProfileStringW(L"Thresholds", L"PollIntervalMs", L"2000", iniPath.c_str());
-        WritePrivateProfileStringW(L"Thresholds", L"CpuTempAlertC",  L"85",   iniPath.c_str());
-        WritePrivateProfileStringW(L"Thresholds", L"GpuTempAlertC",  L"85",   iniPath.c_str());
-        WritePrivateProfileStringW(L"Thresholds", L"NvmeTempAlertC", L"70",   iniPath.c_str());
+        WriteIniInt(L"Thresholds", L"PollIntervalMs", 2000, iniPath);
+        WriteIniInt(L"Thresholds", L"CpuTempAlertC",  85,   iniPath);
+        WriteIniInt(L"Thresholds", L"GpuTempAlertC",  85,   iniPath);
+        WriteIniInt(L"Thresholds", L"NvmeTempAlertC", 70,   iniPath);
+
+        WriteIniInt(L"Display", L"StartMinimized", 0,   iniPath);
+        WriteIniInt(L"Display", L"AlwaysOnTop",    1,   iniPath);
+        WriteIniInt(L"Display", L"WindowX",        20,  iniPath);
+        WriteIniInt(L"Display", L"WindowY",        20,  iniPath);
+        WriteIniInt(L"Display", L"OsdMode",        0,   iniPath);
+        WriteIniInt(L"Display", L"OsdOpacity",     215, iniPath);
+
+        WriteIniInt(L"Alerts", L"EnableBeep",         1, iniPath);
+        WriteIniInt(L"Alerts", L"EnableTrayBalloons", 1, iniPath);
+
+        WriteIniInt(L"Telemetry", L"EnableCsvLog",   0, iniPath);
+        WriteIniInt(L"Telemetry", L"CsvIntervalSec", 5, iniPath);
     }
+
     int poll = GetPrivateProfileIntW(L"Thresholds", L"PollIntervalMs", 2000, iniPath.c_str());
     int cpuT = GetPrivateProfileIntW(L"Thresholds", L"CpuTempAlertC",  85,   iniPath.c_str());
     int gpuT = GetPrivateProfileIntW(L"Thresholds", L"GpuTempAlertC",  85,   iniPath.c_str());
@@ -79,6 +113,31 @@ void LoadOrCreateConfig() {
     g_cfg.cpuAlertC      = (double)std::max(50, std::min(115, cpuT));
     g_cfg.gpuAlertC      = (double)std::max(50, std::min(115, gpuT));
     g_cfg.nvmeAlertC     = (double)std::max(45, std::min(95,  nvmT));
+
+    g_cfg.startMinimized = (GetPrivateProfileIntW(L"Display", L"StartMinimized", 0, iniPath.c_str()) != 0);
+    g_cfg.alwaysOnTop    = (GetPrivateProfileIntW(L"Display", L"AlwaysOnTop",    1, iniPath.c_str()) != 0);
+    g_cfg.windowX        = GetPrivateProfileIntW(L"Display", L"WindowX", 20, iniPath.c_str());
+    g_cfg.windowY        = GetPrivateProfileIntW(L"Display", L"WindowY", 20, iniPath.c_str());
+    g_cfg.osdMode        = (GetPrivateProfileIntW(L"Display", L"OsdMode", 0, iniPath.c_str()) != 0);
+    int op               = GetPrivateProfileIntW(L"Display", L"OsdOpacity", 215, iniPath.c_str());
+    g_cfg.osdOpacity     = std::max(80, std::min(255, op));
+
+    g_cfg.enableBeep         = (GetPrivateProfileIntW(L"Alerts", L"EnableBeep",         1, iniPath.c_str()) != 0);
+    g_cfg.enableTrayBalloons = (GetPrivateProfileIntW(L"Alerts", L"EnableTrayBalloons", 1, iniPath.c_str()) != 0);
+
+    g_cfg.enableCsvLog   = (GetPrivateProfileIntW(L"Telemetry", L"EnableCsvLog",   0, iniPath.c_str()) != 0);
+    int csvSec           = GetPrivateProfileIntW(L"Telemetry", L"CsvIntervalSec", 5, iniPath.c_str());
+    g_cfg.csvIntervalSec = std::max(1, std::min(3600, csvSec));
+}
+
+void SaveWindowPositionToConfig(HWND hwnd) {
+    if (!hwnd || IsIconic(hwnd) || !IsWindowVisible(hwnd)) return;
+    RECT rc;
+    if (GetWindowRect(hwnd, &rc)) {
+        std::wstring iniPath = GetConfigIniPath();
+        WriteIniInt(L"Display", L"WindowX", rc.left, iniPath);
+        WriteIniInt(L"Display", L"WindowY", rc.top,  iniPath);
+    }
 }
 
 // ============================================================================
@@ -519,11 +578,6 @@ struct WheaStorageTempData {
     WheaTempInfo TemperatureInfo[1];
 };
 
-struct StorageDescriptorHeaderLocal {
-    DWORD Version;
-    DWORD Size;
-};
-
 struct StorageDeviceDescriptorLocal {
     DWORD Version;
     DWORD Size;
@@ -554,13 +608,12 @@ void PollAllStorageDrives() {
     for (int idx = 0; idx < 8; ++idx) {
         wchar_t devPath[64];
         swprintf_s(devPath, L"\\\\.\\PhysicalDrive%d", idx);
-        // GENERIC_READ is required by stornvme.sys to forward SMART/Temperature IOCTLs
         HANDLE hDev = CreateFileW(devPath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
         if (hDev == INVALID_HANDLE_VALUE) continue;
 
         WheaStorageQuery tQuery = {};
-        tQuery.PropertyId = 54; // StorageDeviceTemperatureProperty
-        tQuery.QueryType  = 0;  // PropertyStandardQuery
+        tQuery.PropertyId = 54;
+        tQuery.QueryType  = 0;
 
         BYTE outBuf[1024] = {};
         DWORD bytesRet = 0;
@@ -569,10 +622,9 @@ void PollAllStorageDrives() {
             if (pData->InfoCount > 0) {
                 SHORT t = pData->TemperatureInfo[0].Temperature;
                 if (t > 0 && t < 120) {
-                    // Query friendly product model name once
                     std::wstring model = L"Disk " + std::to_wstring(idx);
                     WheaStorageQuery dQuery = {};
-                    dQuery.PropertyId = 0; // StorageDeviceProperty
+                    dQuery.PropertyId = 0;
                     dQuery.QueryType  = 0;
                     BYTE descBuf[1024] = {};
                     DWORD descRet = 0;
@@ -606,13 +658,13 @@ void PollAllStorageDrives() {
 }
 
 // ============================================================================
-// PCIe Device Resolver + AER Status & Link Speed/Width Diagnostics (v1.6.0)
+// PCIe Device Resolver + AER Status & Link Speed/Width Diagnostics
 // ============================================================================
 struct WheaDeviceInfo {
     std::wstring venDevTag;
     std::wstring friendlyName;
-    std::wstring aerSummary;   // Decoded AER / Error Source info
-    std::wstring linkInfo;     // e.g. L"PCIe Gen4 x4"
+    std::wstring aerSummary;
+    std::wstring linkInfo;
 };
 
 std::wstring ToUpperW(const std::wstring& s) {
@@ -722,7 +774,6 @@ void LookupPciRegistryDetails(const std::wstring& venDevUpper, std::wstring& out
                             outName = (semi != std::wstring::npos) ? raw.substr(semi + 1) : raw;
                         }
 
-                        // Query PCI Express Link Speed & Width from PnP Device Parameters
                         HKEY hPropKey = NULL;
                         if (RegOpenKeyExW(hInstKey, L"Properties\\{83da6326-97a6-4088-9453-a1923f573b29}\\0009", 0, KEY_READ, &hPropKey) == ERROR_SUCCESS) {
                             DWORD linkVal = 0, sz = sizeof(DWORD);
@@ -764,7 +815,7 @@ WheaDeviceInfo ExtractWheaPciDevice(const std::wstring& rawXml) {
 }
 
 // ============================================================================
-// System Compliance & SHA-256 Evidence Hashing (SMBIOS + CNG)
+// System Compliance & SHA-256 Evidence Hashing
 // ============================================================================
 struct ComplianceSnapshot {
     std::wstring boardVendor = L"Unknown";
@@ -777,8 +828,6 @@ struct ComplianceSnapshot {
 
 ComplianceSnapshot CollectComplianceInfo() {
     ComplianceSnapshot c;
-
-    // 1. SMBIOS Motherboard & BIOS via Registry
     HKEY hBios = NULL;
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\BIOS", 0, KEY_READ, &hBios) == ERROR_SUCCESS) {
         wchar_t buf[256] = {};
@@ -791,7 +840,6 @@ ComplianceSnapshot CollectComplianceInfo() {
         RegCloseKey(hBios);
     }
 
-    // 2. Windows Version & Build
     HKEY hVer = NULL;
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", 0, KEY_READ, &hVer) == ERROR_SUCCESS) {
         wchar_t prod[128] = {}, disp[64] = {}, bld[64] = {};
@@ -805,7 +853,6 @@ ComplianceSnapshot CollectComplianceInfo() {
         RegCloseKey(hVer);
     }
 
-    // 3. UEFI Secure Boot State
     HKEY hSb = NULL;
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\State", 0, KEY_READ, &hSb) == ERROR_SUCCESS) {
         DWORD val = 0, sz = sizeof(DWORD);
@@ -815,7 +862,6 @@ ComplianceSnapshot CollectComplianceInfo() {
         RegCloseKey(hSb);
     }
 
-    // 4. System Uptime
     ULONGLONG upSec = GetTickCount64() / 1000ULL;
     ULONGLONG days = upSec / 86400ULL;
     ULONGLONG hrs  = (upSec % 86400ULL) / 3600ULL;
@@ -823,7 +869,6 @@ ComplianceSnapshot CollectComplianceInfo() {
     wchar_t upBuf[64];
     swprintf_s(upBuf, L"%llud %lluh %llum", days, hrs, mins);
     c.uptimeStr = upBuf;
-
     return c;
 }
 
@@ -849,7 +894,7 @@ std::wstring ComputeSha256Hex(const std::string& utf8Data) {
 }
 
 // ============================================================================
-// UI, System Tray & Monitor Constants
+// UI, OSD Mode, CSV Recorder, System Tray & Monitor Constants
 // ============================================================================
 #define ID_BTN_LOG       101
 #define ID_BTN_ZERAR     102
@@ -858,12 +903,15 @@ std::wstring ComputeSha256Hex(const std::string& utf8Data) {
 #define ID_TIMER         201
 #define WM_TRAYICON      (WM_USER + 1)
 #define ID_TRAY_SHOW     301
-#define ID_TRAY_CLEAR    302
-#define ID_TRAY_IGNORE   303
-#define ID_TRAY_EXPORT   304
-#define ID_TRAY_CONFIG   305
-#define ID_TRAY_LOG      306
-#define ID_TRAY_EXIT     307
+#define ID_TRAY_OSD      302
+#define ID_TRAY_CSV      303
+#define ID_TRAY_CLEAR    304
+#define ID_TRAY_IGNORE   305
+#define ID_TRAY_EXPORT   306
+#define ID_TRAY_CONFIG   307
+#define ID_TRAY_RELOAD   308
+#define ID_TRAY_LOG      309
+#define ID_TRAY_EXIT     310
 
 const COLORREF COL_BG        = RGB(30, 30, 30);
 const COLORREF COL_CARD      = RGB(37, 37, 38);
@@ -913,10 +961,13 @@ struct LangPack {
     const wchar_t* critEventFmt;
     const wchar_t* logCreatedMsg;
     const wchar_t* trayShowHide;
+    const wchar_t* trayOsdToggle;
+    const wchar_t* trayCsvToggle;
     const wchar_t* trayClear;
     const wchar_t* trayIgnoreDevFmt;
     const wchar_t* trayExport;
     const wchar_t* trayConfig;
+    const wchar_t* trayReload;
     const wchar_t* trayLog;
     const wchar_t* trayExit;
     const wchar_t* trayBalloonWheaTitle;
@@ -924,7 +975,7 @@ struct LangPack {
 };
 
 const LangPack LANG_PT = {
-    L"WheaSentinel — Monitor Universal & Compliance (v1.7.0)",
+    L"WheaSentinel — Monitor Universal & Compliance (v1.8.0)",
     L"MONITOR DE DESEMPENHO",
     L"Sensores: Kernel + GPU",
     L"Sensores: Parcial",
@@ -956,10 +1007,13 @@ const LangPack LANG_PT = {
     L"[%s] Falha Crítica (RecordId %llu)",
     L"[INFO] Arquivo de log criado.",
     L"Mostrar / Ocultar Painel",
+    L"Modo OSD Transparente (Click-Through)",
+    L"Gravação Contínua CSV",
     L"Zerar Alertas",
     L"Ignorar Dispositivo (%s)",
     L"Exportar Relatório Compliance (HTML)",
-    L"Editar Limiares (config.ini)",
+    L"Editar Configuração (config.ini)",
+    L"Recarregar config.ini",
     L"Abrir Log de Eventos",
     L"Sair",
     L"WheaSentinel — Alerta de Barramento PCIe!",
@@ -967,7 +1021,7 @@ const LangPack LANG_PT = {
 };
 
 const LangPack LANG_EN = {
-    L"WheaSentinel — Universal Hardware & Compliance (v1.7.0)",
+    L"WheaSentinel — Universal Hardware & Compliance (v1.8.0)",
     L"PERFORMANCE MONITOR",
     L"Sensors: Kernel + GPU",
     L"Sensors: Partial",
@@ -999,10 +1053,13 @@ const LangPack LANG_EN = {
     L"[%s] Critical Failure (RecordId %llu)",
     L"[INFO] Log file created.",
     L"Show / Hide Panel",
+    L"Transparent OSD Overlay (Click-Through)",
+    L"Continuous CSV Telemetry Log",
     L"Clear Alerts",
     L"Ignore Device (%s)",
     L"Export Compliance Report (HTML)",
-    L"Edit Thresholds (config.ini)",
+    L"Edit Configuration (config.ini)",
+    L"Reload config.ini",
     L"Open Event Log",
     L"Exit",
     L"WheaSentinel — PCIe Bus Error Detected!",
@@ -1072,6 +1129,7 @@ std::vector<WheaHistoryRecord> g_sessionWheaHistory;
 std::wstring g_critTimeStr;
 ULONGLONG g_critLastRecId = 0;
 std::wstring g_lastTickTime;
+ULONGLONG g_lastCsvTickMs = 0;
 
 PDH_HQUERY g_pdhQuery = NULL;
 PDH_HCOUNTER g_gpuCounter = NULL;
@@ -1164,7 +1222,7 @@ void UpdateSystemTray(bool alertState, const wchar_t* balloonTitle = NULL, const
     wcscpy_s(g_nid.szTip, tip);
 
     g_nid.uFlags = NIF_ICON | NIF_TIP;
-    if (balloonTitle && balloonBody) {
+    if (balloonTitle && balloonBody && g_cfg.enableTrayBalloons) {
         g_nid.uFlags |= NIF_INFO;
         wcscpy_s(g_nid.szInfoTitle, balloonTitle);
         wcscpy_s(g_nid.szInfo, balloonBody);
@@ -1226,12 +1284,77 @@ std::wstring GetTimestamp(const wchar_t* fmt) {
     wchar_t buf[64];
     if (wcscmp(fmt, L"FULL") == 0) {
         swprintf_s(buf, L"%04d-%02d-%02d %02d:%02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    } else if (wcscmp(fmt, L"DATE") == 0) {
+        swprintf_s(buf, L"%04d%02d%02d", st.wYear, st.wMonth, st.wDay);
     } else if (wcscmp(fmt, L"FILE") == 0) {
         swprintf_s(buf, L"%04d%02d%02d_%02d%02d%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
     } else {
         swprintf_s(buf, L"%02d:%02d:%02d", st.wHour, st.wMinute, st.wSecond);
     }
     return buf;
+}
+
+void AppendCsvTelemetryRow(double maxNvmeCur) {
+    if (!g_cfg.enableCsvLog) return;
+    ULONGLONG now = GetTickCount64();
+    if (g_lastCsvTickMs != 0 && (now - g_lastCsvTickMs) < (ULONGLONG)(g_cfg.csvIntervalSec * 1000)) return;
+    g_lastCsvTickMs = now;
+
+    CreateDirectoryW(L"C:\\tmp", NULL);
+    std::wstring csvPath = L"C:\\tmp\\WheaSentinel_Telemetry_" + GetTimestamp(L"DATE") + L".csv";
+    bool needHeader = (GetFileAttributesW(csvPath.c_str()) == INVALID_FILE_ATTRIBUTES);
+
+    std::ofstream f(WideToUtf8(csvPath).c_str(), std::ios::app | std::ios::binary);
+    if (!f.is_open()) return;
+
+    if (needHeader) {
+        f << "Timestamp,CPU_Load_Pct,CPU_Temp_C,GPU0_Load_Pct,GPU1_Load_Pct,Discrete_GPU_Temp_C,NVMe_Max_Temp_C,RAM_Used_GB,WHEA_Errors,Critical_Errors\r\n";
+    }
+
+    int gpu0Load = (!g_gpus.empty()) ? g_gpus[0].loadPct : 0;
+    int gpu1Load = (g_gpus.size() > 1) ? g_gpus[1].loadPct : 0;
+    double cpuT = g_cpuTemp.hasValue ? g_cpuTemp.current : 0.0;
+    double gpuT = g_gpuTemp.hasValue ? g_gpuTemp.current : 0.0;
+
+    char row[256];
+    snprintf(row, sizeof(row), "%s,%d,%.1f,%d,%d,%.1f,%.1f,%.2f,%d,%d\r\n",
+             WideToUtf8(GetTimestamp(L"FULL")).c_str(),
+             g_cpuLoad, cpuT, gpu0Load, gpu1Load, gpuT, maxNvmeCur, g_ramUsedGB, g_novosWhea, g_novosCrit);
+    f << row;
+}
+
+void ApplyWindowMode(HWND hwnd) {
+    if (!hwnd) return;
+    LONG_PTR style   = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+
+    if (g_cfg.alwaysOnTop || g_cfg.osdMode) exStyle |= WS_EX_TOPMOST;
+    else exStyle &= ~WS_EX_TOPMOST;
+
+    if (g_cfg.osdMode) {
+        style &= ~(WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX);
+        exStyle |= (WS_EX_LAYERED | WS_EX_TRANSPARENT);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exStyle);
+        SetLayeredWindowAttributes(hwnd, 0, (BYTE)g_cfg.osdOpacity, LWA_ALPHA);
+        if (g_btnLang)   ShowWindow(g_btnLang, SW_HIDE);
+        if (g_btnExport) ShowWindow(g_btnExport, SW_HIDE);
+        if (g_btnLog)    ShowWindow(g_btnLog, SW_HIDE);
+        if (g_btnZerar)  ShowWindow(g_btnZerar, SW_HIDE);
+        SetWindowPos(hwnd, HWND_TOPMOST, g_cfg.windowX, g_cfg.windowY, 412, 368, SWP_FRAMECHANGED | SWP_NOACTIVATE);
+    } else {
+        style |= (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX);
+        exStyle &= ~(WS_EX_LAYERED | WS_EX_TRANSPARENT);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exStyle);
+        if (g_btnLang)   ShowWindow(g_btnLang, SW_SHOW);
+        if (g_btnExport) ShowWindow(g_btnExport, SW_SHOW);
+        if (g_btnLog)    ShowWindow(g_btnLog, SW_SHOW);
+        if (g_btnZerar)  ShowWindow(g_btnZerar, SW_SHOW);
+        HWND zOrder = g_cfg.alwaysOnTop ? HWND_TOPMOST : HWND_NOTOPMOST;
+        SetWindowPos(hwnd, zOrder, g_cfg.windowX, g_cfg.windowY, 412, 436, SWP_FRAMECHANGED | SWP_NOACTIVATE);
+    }
+    InvalidateRect(hwnd, NULL, TRUE);
 }
 
 void SaveWheaRecordId(ULONGLONG id) {
@@ -1260,7 +1383,7 @@ void ExportComplianceHtmlReport() {
 
     std::wstring body;
     body += L"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>";
-    body += L"<title>WheaSentinel v1.7.0 — Hardware Telemetry &amp; Compliance Audit Report</title>";
+    body += L"<title>WheaSentinel v1.8.0 — Hardware Telemetry &amp; Compliance Audit Report</title>";
     body += L"<style>body{font-family:'Segoe UI',sans-serif;background:#121212;color:#eaeaea;margin:32px;line-height:1.5}"
             L"h1{color:#4fc3f7;margin-bottom:4px}h2{color:#81d4fa;border-bottom:1px solid #333;padding-bottom:6px;margin-top:26px}"
             L".meta{color:#9e9e9e;font-size:13px;margin-bottom:20px}"
@@ -1272,7 +1395,7 @@ void ExportComplianceHtmlReport() {
             L".sha{font-family:Consolas,monospace;background:#1a1a1a;padding:8px 12px;border:1px solid #333;color:#81d4fa;font-size:12px;margin-top:16px}"
             L".footer{margin-top:28px;font-size:12px;color:#888;border-top:1px solid #2e2e2e;padding-top:12px}</style></head><body>";
 
-    body += L"<h1>WheaSentinel v1.7.0 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
+    body += L"<h1>WheaSentinel v1.8.0 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
     body += L"<div class='meta'>Host: <strong>" + std::wstring(compName) + L"</strong> | Generated: <strong>" + genTs + L"</strong> | Uptime: <strong>" + comp.uptimeStr + L"</strong></div>";
 
     bool compliant = (g_novosWhea == 0 && g_novosCrit == 0);
@@ -1444,7 +1567,7 @@ void CheckSystemEvents(bool initOnly) {
                             std::wstring devSummary = devName + L" (" + (!dev.venDevTag.empty() ? dev.venDevTag : L"N/A") + L") | " + dev.aerSummary;
                             AppendLog(L"[" + fullTs + L"] [WHEA ID 17] RecordId " + std::to_wstring(recId) + L" | " + devSummary);
                             UpdateSystemTray(true, L().trayBalloonWheaTitle, devSummary.c_str(), NIIF_ERROR);
-                            Beep(1000, 300);
+                            if (g_cfg.enableBeep) Beep(1000, 300);
                         }
                     }
                 }
@@ -1480,7 +1603,7 @@ void CheckSystemEvents(bool initOnly) {
                     g_critLastRecId = recId;
                     AppendLog(L"[" + GetTimestamp(L"FULL") + L"] [CRITICAL] RecordId " + std::to_wstring(recId));
                     UpdateSystemTray(true, L().trayBalloonWheaTitle, L"System Critical Event (Level 1)", NIIF_ERROR);
-                    Beep(750, 450);
+                    if (g_cfg.enableBeep) Beep(750, 450);
                 }
             }
             EvtClose(ev);
@@ -1521,6 +1644,8 @@ void TickMonitor() {
     for (const auto& d : g_nvmeDrives) {
         if (d.online && d.currentC > maxNvmeCur) maxNvmeCur = d.currentC;
     }
+
+    AppendCsvTelemetryRow(maxNvmeCur);
 
     bool isOverheating = (g_cpuTemp.hasValue && g_cpuTemp.current >= g_cfg.cpuAlertC) ||
                          (g_gpuTemp.hasValue && g_gpuTemp.current >= g_cfg.gpuAlertC) ||
@@ -1662,7 +1787,6 @@ void PaintWindow(HWND hwnd) {
     swprintf_s(gpuThermTitle, gpuFmt, g_discreteGpuShortName.c_str());
     DrawThermometer(hdc, 12, 160, W - 24, 50, gpuThermTitle, g_gpuTemp, g_cfg.gpuAlertC);
 
-    // Multi-NVMe S.M.A.R.T. Temperature Bar
     RECT rcNvme = { 12, 218, W - 12, 240 };
     HBRUSH brNvme = CreateSolidBrush(COL_CARD);
     FillRect(hdc, &rcNvme, brNvme);
@@ -1689,7 +1813,6 @@ void PaintWindow(HWND hwnd) {
     }
     TextOutW(hdc, 20, 222, nvmeBuf, (int)wcslen(nvmeBuf));
 
-    // WHEA PCIe Card
     RECT rcWhea = { 12, 248, W - 12, 296 };
     HBRUSH brWhea = CreateSolidBrush(g_novosWhea > 0 ? COL_RED_BG : COL_GREEN_BG);
     FillRect(hdc, &rcWhea, brWhea);
@@ -1721,7 +1844,6 @@ void PaintWindow(HWND hwnd) {
     SetTextColor(hdc, COL_MUTED);
     TextOutW(hdc, 20, 274, wheaSub, (int)wcslen(wheaSub));
 
-    // Critical System Events Card
     RECT rcCrit = { 12, 304, W - 12, 352 };
     HBRUSH brCrit = CreateSolidBrush(g_novosCrit > 0 ? COL_RED_BG : COL_GREEN_BG);
     FillRect(hdc, &rcCrit, brCrit);
@@ -1743,12 +1865,19 @@ void PaintWindow(HWND hwnd) {
     SetTextColor(hdc, COL_MUTED);
     TextOutW(hdc, 20, 330, critSub, (int)wcslen(critSub));
 
-    wchar_t footerBuf[64];
-    if (!g_lastTickTime.empty()) swprintf_s(footerBuf, L().updatedFmt, g_lastTickTime.c_str());
-    else wcscpy_s(footerBuf, L().startingTxt);
-
-    SetTextColor(hdc, COL_DIM);
-    TextOutW(hdc, 12, H - 26, footerBuf, (int)wcslen(footerBuf));
+    if (!g_cfg.osdMode) {
+        wchar_t footerBuf[80];
+        if (!g_lastTickTime.empty()) {
+            swprintf_s(footerBuf, L"%s%s", L().updatedFmt, g_cfg.enableCsvLog ? L" [CSV]" : L"");
+            wchar_t finalFooter[80];
+            swprintf_s(finalFooter, footerBuf, g_lastTickTime.c_str());
+            SetTextColor(hdc, COL_DIM);
+            TextOutW(hdc, 12, H - 26, finalFooter, (int)wcslen(finalFooter));
+        } else {
+            SetTextColor(hdc, COL_DIM);
+            TextOutW(hdc, 12, H - 26, L().startingTxt, (int)wcslen(L().startingTxt));
+        }
+    }
 
     BitBlt(hdcWin, 0, 0, W, H, hdc, 0, 0, SRCCOPY);
     SelectObject(hdc, oldBm);
@@ -1789,8 +1918,11 @@ void ShowTrayContextMenu(HWND hwnd) {
     POINT pt;
     GetCursorPos(&pt);
     HMENU hMenu = CreatePopupMenu();
-    AppendMenuW(hMenu, MF_STRING, ID_TRAY_SHOW,   L().trayShowHide);
-    AppendMenuW(hMenu, MF_STRING, ID_TRAY_CLEAR,  L().trayClear);
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_SHOW, L().trayShowHide);
+    AppendMenuW(hMenu, MF_STRING | (g_cfg.osdMode ? MF_CHECKED : MF_UNCHECKED), ID_TRAY_OSD, L().trayOsdToggle);
+    AppendMenuW(hMenu, MF_STRING | (g_cfg.enableCsvLog ? MF_CHECKED : MF_UNCHECKED), ID_TRAY_CSV, L().trayCsvToggle);
+    AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_CLEAR, L().trayClear);
     if (!g_wheaLastDev.venDevTag.empty() && !IsWheaDeviceIgnored(g_wheaLastDev.venDevTag)) {
         wchar_t ignBuf[96];
         swprintf_s(ignBuf, L().trayIgnoreDevFmt, g_wheaLastDev.venDevTag.c_str());
@@ -1798,6 +1930,7 @@ void ShowTrayContextMenu(HWND hwnd) {
     }
     AppendMenuW(hMenu, MF_STRING, ID_TRAY_EXPORT, L().trayExport);
     AppendMenuW(hMenu, MF_STRING, ID_TRAY_CONFIG, L().trayConfig);
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_RELOAD, L().trayReload);
     AppendMenuW(hMenu, MF_STRING, ID_TRAY_LOG,    L().trayLog);
     AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(hMenu, MF_STRING, ID_TRAY_EXIT,   L().trayExit);
@@ -1853,12 +1986,31 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     SaveLangPref(g_lang);
                     ApplyLanguageUI();
                     break;
+                case ID_TRAY_OSD:
+                    g_cfg.osdMode = !g_cfg.osdMode;
+                    WriteIniInt(L"Display", L"OsdMode", g_cfg.osdMode ? 1 : 0, GetConfigIniPath());
+                    ApplyWindowMode(hwnd);
+                    ShowWindow(hwnd, SW_SHOW);
+                    break;
+                case ID_TRAY_CSV:
+                    g_cfg.enableCsvLog = !g_cfg.enableCsvLog;
+                    WriteIniInt(L"Telemetry", L"EnableCsvLog", g_cfg.enableCsvLog ? 1 : 0, GetConfigIniPath());
+                    g_lastCsvTickMs = 0;
+                    InvalidateRect(hwnd, NULL, FALSE);
+                    break;
                 case ID_BTN_EXPORT:
                 case ID_TRAY_EXPORT:
                     ExportComplianceHtmlReport();
                     break;
                 case ID_TRAY_CONFIG:
                     ShellExecuteW(NULL, L"open", L"notepad.exe", GetConfigIniPath().c_str(), NULL, SW_SHOWNORMAL);
+                    break;
+                case ID_TRAY_RELOAD:
+                    LoadOrCreateConfig();
+                    KillTimer(hwnd, ID_TIMER);
+                    SetTimer(hwnd, ID_TIMER, (UINT)g_cfg.pollIntervalMs, NULL);
+                    ApplyWindowMode(hwnd);
+                    TickMonitor();
                     break;
                 case ID_BTN_LOG:
                 case ID_TRAY_LOG:
@@ -1879,6 +2031,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     ToggleWindowVisibility(hwnd);
                     break;
                 case ID_TRAY_EXIT:
+                    SaveWindowPositionToConfig(hwnd);
                     DestroyWindow(hwnd);
                     break;
             }
@@ -1889,6 +2042,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
 
         case WM_DESTROY:
+            SaveWindowPositionToConfig(hwnd);
             KillTimer(hwnd, ID_TIMER);
             RemoveSystemTray();
             if (g_pdhQuery) PdhCloseQuery(g_pdhQuery);
@@ -1934,11 +2088,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         L"WheaSentinelWndClass",
         L().winTitle,
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-        20, 20, 412, 436,
+        g_cfg.windowX, g_cfg.windowY, 412, 436,
         NULL, NULL, hInstance, NULL
     );
 
-    ShowWindow(g_hwndMain, nCmdShow);
+    ApplyWindowMode(g_hwndMain);
+    ShowWindow(g_hwndMain, g_cfg.startMinimized ? SW_HIDE : nCmdShow);
     UpdateWindow(g_hwndMain);
 
     MSG msg;

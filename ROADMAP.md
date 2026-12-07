@@ -6,13 +6,14 @@
 - [x] **v1.2.0 — Autonomous Kernel & GPU Telemetry:** Eliminated external HTTP servers by adopting signed PawnIO kernel MSRs (IntelMSR.bin) and AMD Display Library (tiadlxx.dll).
 - [x] **v1.3.0 — Universal Intel & AMD Ryzen Support:** Added __cpuid vendor detection, AMD SMU thermal polling (RyzenSMU.bin), and dynamic DXGI GPU discovery.
 - [x] **v1.4.0 — PCIe Hardware Resolver & System Tray:** Automated Windows Registry PCIe device lookup for WHEA alerts, whea_ignore.txt filtering, dynamic System Tray icon, and standalone .exe installer.
-- [x] **v1.5.0 — Full Ecosystem Telemetry & Diagnostic Suite:** Added NVIDIA 
-vml.dll GPU thermals, native NVMe S.M.A.R.T. temperature monitoring via Storage IOCTL, one-click HTML diagnostic reports, and 1-click PCIe ignore.
+- [x] **v1.5.0 — Full Ecosystem GPU & Report Suite:** Added NVIDIA 
+vml.dll GPU thermals, HTML diagnostic reports, and 1-click PCIe device ignore.
+- [x] **v1.6.0 & v1.7.0 — PCIe AER Diagnostics, Multi-NVMe & SHA-256 Compliance:** Added PCIe AER bitmask decoding, link width inspection, GENERIC_READ multi-drive NVMe telemetry, and SMBIOS + SHA-256 signed HTML Compliance Audit reports.
+- [x] **v1.8.0 — Continuous CSV Telemetry, Click-Through OSD & Full INI Config:** Added background CSV telemetry logging, borderless click-through OSD overlay mode, and 14 customizable parameters in config.ini with live hot-reload.
 
-## Planned & Future Enhancements
-- [ ] **v1.6.0 — PCIe AER Register & Link Speed/Width Diagnostics:** Decode PCIe Advanced Error Reporting (AER) severity masks and detect link degradation (e.g., PCIe x16 dropping to x4/x1 or Gen4 dropping to Gen1) when WHEA ID 17 fires.
-- [ ] **v1.7.0 — Multi-Drive NVMe & Configurable Alert Thresholds:** Support per-drive NVMe temperature breakdown in tooltips/UI and a lightweight settings dialog (or config.ini) to customize CPU/GPU/NVMe thermal alarm thresholds and polling intervals.
-- [ ] **v1.8.0 — CSV Telemetry Recorder & Stress-Test Overlay:** Optional background CSV logging of temperature/load curves for long-term stability benchmarking and optional click-through OSD mode.
+## Future Explorations
+- [ ] **v1.9.0 — Per-Core CPU Thermal & Frequency Distribution:** Optional drill-down tooltip or expanded view showing hottest physical/P-core/E-core index and boost clock telemetry.
+- [ ] **v2.0.0 — Fleet Webhook / Syslog Alert Forwarding:** Optional opt-in JSON webhook or UDP Syslog forwarding for enterprise workstation fleets experiencing hardware WHEA faults.
 
 ---
 *Maintained by Victor Hugo Manata Pontes — M-Labs (Powered by MANATA).*

@@ -52,12 +52,12 @@ void RunHiddenCommand(const std::wstring& cmdLine) {
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     int ans = MessageBoxW(
         NULL,
-        L"Deseja instalar o WheaSentinel v1.7.0 (Monitor Universal Intel/AMD + PCIe)?\n\n"
+        L"Deseja instalar o WheaSentinel v1.8.0 (Monitor Universal Intel/AMD + PCIe)?\n\n"
         L"O instalador irÃ¡:\n"
         L"â€¢ Verificar/instalar o driver de kernel PawnIO (se ausente)\n"
         L"â€¢ Instalar os binÃ¡rios em C:\\Program Files\\WheaSentinel\n"
         L"â€¢ Configurar inicializaÃ§Ã£o automÃ¡tica elevada no logon do Windows",
-        L"WheaSentinel v1.7.0 â€” Setup (M-Labs / MANATA)",
+        L"WheaSentinel v1.8.0 â€” Setup (M-Labs / MANATA)",
         MB_YESNO | MB_ICONQUESTION
     );
     if (ans != IDYES) return 0;
@@ -112,11 +112,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     MessageBoxW(
         NULL,
         L"InstalaÃ§Ã£o concluÃ­da com sucesso!\n\nO WheaSentinel jÃ¡ estÃ¡ em execuÃ§Ã£o na Ã¡rea de trabalho.",
-        L"WheaSentinel v1.7.0 â€” Setup",
+        L"WheaSentinel v1.8.0 â€” Setup",
         MB_OK | MB_ICONINFORMATION
     );
     return 0;
 }
+
 
 
 
