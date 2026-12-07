@@ -1,4 +1,11 @@
-# Changelog
+﻿# Changelog
+
+
+## [1.1.0] - 2026-12-07
+### Added
+- Native bilingual support (English / Portuguese) embedded in the C++17 binary with an instant footer toggle button (PT / EN).
+- Automatic language preference persistence in the Windows Registry (HKEY_CURRENT_USER\Software\WheaSentinel, Language value).
+- Linked -ladvapi32 and added #ifndef UNICODE include guards for zero-warning compilation.
 
 All notable changes to this project are documented in this file, adhering to [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and [Semantic Versioning](https://semver.org/).
 

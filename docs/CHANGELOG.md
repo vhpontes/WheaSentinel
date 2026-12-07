@@ -1,5 +1,12 @@
 ﻿# Changelog
 
+
+## [1.1.0] - 2026-12-07
+### Adicionado
+- Suporte bilíngue nativo (Inglês / Português) embutido no binário C++17 com botão de alternância instantânea (PT / EN) no rodapé.
+- Persistência automática da preferência de idioma no Registro do Windows (HKEY_CURRENT_USER\Software\WheaSentinel, valor Language).
+- Linkagem com -ladvapi32 e proteção #ifndef UNICODE para compilação limpa sem warnings.
+
 Todas as mudanças notáveis neste projeto são documentadas neste arquivo, seguindo o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/) e [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ---
@@ -50,4 +57,5 @@ Todas as mudanças notáveis neste projeto são documentadas neste arquivo, segu
 
 ### Adicionado
 * Primeira versão funcional em PowerShell + XAML WPF (*Always on Top*) monitorando CPU, RAM, Intel UHD 770, Radeon 550, eventos WHEA-Logger e falhas críticas via `Get-WinEvent`.
+
 
