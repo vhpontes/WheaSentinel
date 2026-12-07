@@ -14,3 +14,4 @@ Este diretório documenta as principais decisões de arquitetura do **WheaSentin
 | [ADR-008](ADR-008-encaminhamento-fleet-webhook-e-syslog.md) | Encaminhamento Assíncrono de Alertas para Frotas via Webhook JSON e UDP Syslog | Aceito |
 | [ADR-009](ADR-009-modal-nativo-de-configuracoes.md) | Modal Nativo Win32 de Configurações com Persistência "Gravar e Recarregar" | Aceito |
 | [ADR-010](ADR-010-atalhos-e-desinstalador-do-instalador.md) | Atalhos Nativos, Registro em Programas e Recursos e Desinstalador por Autocópia | Aceito |
+| [ADR-011](ADR-011-graficos-de-24h-e-historico-por-minuto.md) | Gráficos de 24h com Histórico por Minuto e Marcas de Throttling | Aceito |

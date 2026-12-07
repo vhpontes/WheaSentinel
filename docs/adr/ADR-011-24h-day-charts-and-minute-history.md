@@ -1,0 +1,11 @@
+# ADR-011: 24h Day Charts with Per-Minute History and Throttling Markers
+
+- **Status:** Accepted (Implemented in v2.1.0)
+- **Context:** The panel only showed the current reading plus session Min / Avg / Max. Technicians diagnosing an unstable machine need to see *when* temperatures, loads and WHEA events happened during the day, and the view must survive an app restart or reboot. The app must stay a single C++17 file drawn with GDI, with no charting library and no new linker flags.
+- **Decision:**
+  1. Keep one fixed array of 1,440 buckets (one per minute of the local day) with `sum`, `count` and `peak` for each series (CPU load, RAM %, CPU temp, GPU 0 / 1 load, GPU temp, NVMe 0–7 keyed by `\\.\PhysicalDriveN`) plus an event bitmask (`1` WHEA, `2` critical, `4` throttling). `TickMonitor()` feeds the open minute.
+  2. When a minute closes, append it to `C:\tmp\WheaSentinel_History_YYYYMMDD.csv` (human-readable, `_Avg` / `_Max` columns). At startup the file is reloaded; a minute written twice (restart inside the same minute) is merged. A date change flushes the open minute and starts an empty day.
+  3. Draw each chart with GDI per pixel column (aggregating the minutes that fall in it): average as a filled area, peak as a line, an optional second series as a line, a dotted alert threshold, 3h grid, event columns and a *now* marker. Charts are stacked under their items with a running vertical offset; the panel height and the bottom buttons follow the chart count.
+  4. Detect Intel throttling from the *current* status bits (0 thermal status, 2 PROCHOT# / FORCEPR#) of `IA32_THERM_STATUS` and `IA32_PACKAGE_THERM_STATUS`, which are already read for temperatures. The sticky log bits are not used because clearing them needs an MSR write.
+  5. `[Display] ShowDayCharts` (default on) and a Settings-modal checkbox control visibility; OSD mode always hides the charts.
+- **Consequences:** About 200 KB of memory and one small CSV line per minute; no new dependencies or build flags. Throttling shorter than the polling interval can be missed, and AMD Ryzen has no public PROCHOT register, so no throttling marker is shown there. With many NVMe drives the panel gets tall; users can turn the charts off.
