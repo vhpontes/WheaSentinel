@@ -1,5 +1,9 @@
-﻿#define UNICODE
+﻿#ifndef UNICODE
+#define UNICODE
+#endif
+#ifndef _UNICODE
 #define _UNICODE
+#endif
 #define WIN32_LEAN_AND_MEAN
 
 #include <windows.h>
@@ -15,7 +19,6 @@
 #include <cmath>
 #include <algorithm>
 #include <fstream>
-#include <regex>
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
@@ -28,6 +31,7 @@
 // IDs dos controles
 #define ID_BTN_LOG   101
 #define ID_BTN_ZERAR 102
+#define ID_BTN_LANG  103
 #define ID_TIMER     201
 
 // Cores do tema escuro
@@ -43,6 +47,92 @@ const COLORREF COL_BLUE      = RGB(79, 195, 247);
 const COLORREF COL_TEXT      = RGB(234, 234, 234);
 const COLORREF COL_MUTED     = RGB(176, 176, 176);
 const COLORREF COL_DIM       = RGB(130, 130, 130);
+
+enum class AppLang { PT, EN };
+
+struct LangPack {
+    const wchar_t* winTitle;
+    const wchar_t* headerTitle;
+    const wchar_t* sensorsOk;
+    const wchar_t* sensorsOff;
+    const wchar_t* cpuThermTitle;
+    const wchar_t* gpuThermTitle;
+    const wchar_t* statsFmt;
+    const wchar_t* statsEmpty;
+    const wchar_t* wheaAlertFmt;
+    const wchar_t* wheaOkTitle;
+    const wchar_t* wheaStableSub;
+    const wchar_t* critAlertFmt;
+    const wchar_t* critOkTitle;
+    const wchar_t* critStableSub;
+    const wchar_t* updatedFmt;
+    const wchar_t* startingTxt;
+    const wchar_t* btnLog;
+    const wchar_t* btnClear;
+    const wchar_t* btnLang;
+    const wchar_t* wheaClearedFmt;
+    const wchar_t* critClearedSub;
+    const wchar_t* wheaEventFmt;
+    const wchar_t* critEventFmt;
+    const wchar_t* logCreatedMsg;
+};
+
+const LangPack LANG_PT = {
+    L"WheaSentinel — Monitor Térmico & PCIe (C++)",
+    L"MONITOR DE DESEMPENHO",
+    L"Sensores: JSON OK",
+    L"LHM Web Off",
+    L"Termômetro CPU",
+    L"Termômetro Radeon 550",
+    L"Mín: %.0f°  |  Méd: %.1f°  |  Máx: %.0f°",
+    L"Mín: --  |  Méd: --  |  Máx: --",
+    L"ALERTA WHEA: %d erro(s) detectado(s)!",
+    L"WHEA PCIe (ID 17): 0 novos erros",
+    L"Barramento estável (DEV_AAE0 filtrado)",
+    L"CRÍTICO: %d falha(s) no sistema!",
+    L"Sistema (Críticos): 0 ocorrências",
+    L"Sem falhas Kernel-Power ou BugCheck",
+    L"Atualizado: %s",
+    L"Iniciando...",
+    L"Abrir Log",
+    L"Zerar Alertas",
+    L"EN",
+    L"Alertas zerados às %s (DEV_AAE0 filtrado)",
+    L"Monitoramento limpo",
+    L"[%s] Erro PCIe detectado (RecordId %llu)",
+    L"[%s] Falha Crítica (RecordId %llu)",
+    L"[INFO] Arquivo de log criado."
+};
+
+const LangPack LANG_EN = {
+    L"WheaSentinel — Thermal & PCIe Monitor (C++)",
+    L"PERFORMANCE MONITOR",
+    L"Sensors: JSON OK",
+    L"LHM Web Off",
+    L"CPU Thermometer",
+    L"Radeon 550 Thermometer",
+    L"Min: %.0f°  |  Avg: %.1f°  |  Max: %.0f°",
+    L"Min: --  |  Avg: --  |  Max: --",
+    L"WHEA ALERT: %d error(s) detected!",
+    L"WHEA PCIe (ID 17): 0 new errors",
+    L"Bus stable (DEV_AAE0 filtered)",
+    L"CRITICAL: %d system failure(s)!",
+    L"System (Critical): 0 occurrences",
+    L"No Kernel-Power or BugCheck failures",
+    L"Updated: %s",
+    L"Starting...",
+    L"Open Log",
+    L"Clear Alerts",
+    L"PT",
+    L"Alerts cleared at %s (DEV_AAE0 filtered)",
+    L"Monitoring clean",
+    L"[%s] PCIe error detected (RecordId %llu)",
+    L"[%s] Critical Failure (RecordId %llu)",
+    L"[INFO] Log file created."
+};
+
+AppLang g_lang = AppLang::EN;
+const LangPack& L() { return (g_lang == AppLang::PT) ? LANG_PT : LANG_EN; }
 
 struct TempStats {
     bool hasValue = false;
@@ -86,9 +176,15 @@ ULONGLONG g_corteWheaId = 0;
 ULONGLONG g_corteCritId = 0;
 int g_novosWhea = 0;
 int g_novosCrit = 0;
-std::wstring g_wheaDetalhe = L"Barramento estável (DEV_AAE0 filtrado)";
-std::wstring g_critDetalhe = L"Sem falhas Kernel-Power ou BugCheck";
-std::wstring g_horaAtualizacao = L"Iniciando...";
+
+enum class StatusState { Normal, Cleared, Event };
+StatusState g_wheaState = StatusState::Normal;
+StatusState g_critState = StatusState::Normal;
+std::wstring g_wheaTimeStr;
+ULONGLONG g_wheaLastRecId = 0;
+std::wstring g_critTimeStr;
+ULONGLONG g_critLastRecId = 0;
+std::wstring g_lastTickTime;
 
 // PDH para GPU 3D
 PDH_HQUERY g_pdhQuery = NULL;
@@ -99,7 +195,7 @@ ULONGLONG g_prevIdle = 0, g_prevKernel = 0, g_prevUser = 0;
 
 // Fontes e controles
 HFONT g_fontBold = NULL, g_fontReg = NULL, g_fontSmall = NULL;
-HWND g_hwndMain = NULL, g_btnLog = NULL, g_btnZerar = NULL;
+HWND g_hwndMain = NULL, g_btnLog = NULL, g_btnZerar = NULL, g_btnLang = NULL;
 
 const wchar_t* LOG_PATH = L"C:\\tmp\\historico_erros.log";
 const wchar_t* WHEA_ID_PATH = L"C:\\tmp\\ultimo_recordid_whea.txt";
@@ -127,6 +223,32 @@ std::wstring GetTimestamp(const wchar_t* fmt) {
         swprintf_s(buf, L"%02d:%02d:%02d", st.wHour, st.wMinute, st.wSecond);
     }
     return buf;
+}
+
+void SaveLangPref(AppLang lang) {
+    HKEY hKey = NULL;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\WheaSentinel", 0, NULL, 0, KEY_WRITE, NULL, &hKey, NULL) == ERROR_SUCCESS) {
+        const wchar_t* val = (lang == AppLang::PT) ? L"PT" : L"EN";
+        RegSetValueExW(hKey, L"Language", 0, REG_SZ, reinterpret_cast<const BYTE*>(val), (DWORD)((wcslen(val) + 1) * sizeof(wchar_t)));
+        RegCloseKey(hKey);
+    }
+}
+
+AppLang LoadLangPref() {
+    HKEY hKey = NULL;
+    AppLang result = AppLang::EN;
+    bool found = false;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\WheaSentinel", 0, KEY_READ, &hKey) == ERROR_SUCCESS) {
+        wchar_t buf[16] = {};
+        DWORD bufSize = sizeof(buf);
+        if (RegQueryValueExW(hKey, L"Language", NULL, NULL, reinterpret_cast<LPBYTE>(buf), &bufSize) == ERROR_SUCCESS) {
+            found = true;
+            if (wcscmp(buf, L"PT") == 0) result = AppLang::PT;
+        }
+        RegCloseKey(hKey);
+    }
+    if (!found) SaveLangPref(result);
+    return result;
 }
 
 void SaveWheaRecordId(ULONGLONG id) {
@@ -179,7 +301,6 @@ bool ExtractTempBySensorId(const std::string& json, const std::string& sensorId,
     size_t pos = json.find(sensorId);
     if (pos == std::string::npos) return false;
 
-    // Delimita exatamente o objeto JSON { ... } ao qual este SensorId pertence
     size_t objStart = json.rfind('{', pos);
     size_t objEnd   = json.find('}', pos);
     if (objStart == std::string::npos || objEnd == std::string::npos) return false;
@@ -293,9 +414,10 @@ void CheckSystemEvents(bool initOnly) {
                         if (xml.find(L"VEN_1002&amp;DEV_AAE0") == std::wstring::npos &&
                             xml.find(L"VEN_1002&DEV_AAE0") == std::wstring::npos) {
                             g_novosWhea++;
-                            std::wstring hora = GetTimestamp(L"TIME");
-                            g_wheaDetalhe = L"[" + hora + L"] Erro PCIe detectado (RecordId " + std::to_wstring(recId) + L")";
-                            AppendLog(L"[" + GetTimestamp(L"FULL") + L"] [WHEA ID 17] RecordId " + std::to_wstring(recId) + L" | Dispositivo PCIe");
+                            g_wheaState = StatusState::Event;
+                            g_wheaTimeStr = GetTimestamp(L"TIME");
+                            g_wheaLastRecId = recId;
+                            AppendLog(L"[" + GetTimestamp(L"FULL") + L"] [WHEA ID 17] RecordId " + std::to_wstring(recId) + L" | PCIe Device");
                             Beep(1000, 300);
                         }
                     }
@@ -328,9 +450,10 @@ void CheckSystemEvents(bool initOnly) {
                 } else if (recId > g_corteCritId) {
                     g_corteCritId = recId;
                     g_novosCrit++;
-                    std::wstring hora = GetTimestamp(L"TIME");
-                    g_critDetalhe = L"[" + hora + L"] Falha Crítica (RecordId " + std::to_wstring(recId) + L")";
-                    AppendLog(L"[" + GetTimestamp(L"FULL") + L"] [CRITICO] RecordId " + std::to_wstring(recId));
+                    g_critState = StatusState::Event;
+                    g_critTimeStr = GetTimestamp(L"TIME");
+                    g_critLastRecId = recId;
+                    AppendLog(L"[" + GetTimestamp(L"FULL") + L"] [CRITICAL] RecordId " + std::to_wstring(recId));
                     Beep(750, 450);
                 }
             }
@@ -338,6 +461,15 @@ void CheckSystemEvents(bool initOnly) {
         }
         EvtClose(hCrit);
     }
+}
+
+void ApplyLanguageUI() {
+    if (!g_hwndMain) return;
+    SetWindowTextW(g_hwndMain, L().winTitle);
+    SetWindowTextW(g_btnLog, L().btnLog);
+    SetWindowTextW(g_btnZerar, L().btnClear);
+    SetWindowTextW(g_btnLang, L().btnLang);
+    InvalidateRect(g_hwndMain, NULL, FALSE);
 }
 
 void TickMonitor() {
@@ -356,7 +488,7 @@ void TickMonitor() {
     UpdateCpuAndRam();
     UpdateGpuUsage();
     CheckSystemEvents(false);
-    g_horaAtualizacao = L"Atualizado: " + GetTimestamp(L"TIME");
+    g_lastTickTime = GetTimestamp(L"TIME");
     InvalidateRect(g_hwndMain, NULL, FALSE);
 }
 
@@ -373,12 +505,12 @@ void DrawThermometer(HDC hdc, int x, int y, int w, int h, const wchar_t* title, 
 
     wchar_t statsBuf[80];
     if (stats.hasValue) {
-        swprintf_s(statsBuf, L"Mín: %.0f°  |  Méd: %.1f°  |  Máx: %.0f°", stats.minVal, stats.Avg(), stats.maxVal);
+        swprintf_s(statsBuf, L().statsFmt, stats.minVal, stats.Avg(), stats.maxVal);
     } else {
-        wcscpy_s(statsBuf, L"Mín: --  |  Méd: --  |  Máx: --");
+        wcscpy_s(statsBuf, L().statsEmpty);
     }
     SetTextColor(hdc, COL_MUTED);
-    RECT rcStats = { x + 110, y + 5, x + w - 8, y + 20 };
+    RECT rcStats = { x + 135, y + 5, x + w - 8, y + 20 };
     DrawTextW(hdc, statsBuf, -1, &rcStats, DT_RIGHT | DT_SINGLELINE);
 
     // Trilho (30 C a 100 C)
@@ -425,7 +557,7 @@ void PaintWindow(HWND hwnd) {
     int W = rcClient.right;
     int H = rcClient.bottom;
 
-    // Double buffering para evitar qualquer cintilação (flicker)
+    // Double buffering para evitar cintilação
     HDC hdc = CreateCompatibleDC(hdcWin);
     HBITMAP hbm = CreateCompatibleBitmap(hdcWin, W, H);
     HBITMAP oldBm = (HBITMAP)SelectObject(hdc, hbm);
@@ -439,11 +571,11 @@ void PaintWindow(HWND hwnd) {
     // Cabeçalho
     SelectObject(hdc, g_fontBold);
     SetTextColor(hdc, COL_BLUE);
-    TextOutW(hdc, 12, 12, L"MONITOR DE DESEMPENHO", 21);
+    TextOutW(hdc, 12, 12, L().headerTitle, (int)wcslen(L().headerTitle));
 
     SelectObject(hdc, g_fontSmall);
     SetTextColor(hdc, g_lhmOnline ? COL_GREEN_TXT : COL_ORANGE);
-    const wchar_t* modoTxt = g_lhmOnline ? L"Sensores: JSON OK" : L"LHM Web Off";
+    const wchar_t* modoTxt = g_lhmOnline ? L().sensorsOk : L().sensorsOff;
     RECT rcModo = { 200, 13, W - 12, 28 };
     DrawTextW(hdc, modoTxt, -1, &rcModo, DT_RIGHT | DT_SINGLELINE);
 
@@ -466,7 +598,7 @@ void PaintWindow(HWND hwnd) {
     TextOutW(hdc, 165, 36, cpuBuf, (int)wcslen(cpuBuf));
 
     // Termômetro CPU
-    DrawThermometer(hdc, 12, 58, W - 24, 50, L"Termômetro CPU", g_cpuTemp);
+    DrawThermometer(hdc, 12, 58, W - 24, 50, L().cpuThermTitle, g_cpuTemp);
 
     // Linha Intel UHD 770
     SelectObject(hdc, g_fontReg);
@@ -493,7 +625,7 @@ void PaintWindow(HWND hwnd) {
     TextOutW(hdc, 165, 138, amdBuf, (int)wcslen(amdBuf));
 
     // Termômetro Radeon 550
-    DrawThermometer(hdc, 12, 160, W - 24, 50, L"Termômetro Radeon 550", g_amdTemp);
+    DrawThermometer(hdc, 12, 160, W - 24, 50, L().gpuThermTitle, g_amdTemp);
 
     // Caixa WHEA PCIe
     RECT rcWhea = { 12, 220, W - 12, 268 };
@@ -503,14 +635,22 @@ void PaintWindow(HWND hwnd) {
 
     SelectObject(hdc, g_fontBold);
     SetTextColor(hdc, g_novosWhea > 0 ? COL_RED_TXT : COL_GREEN_TXT);
-    wchar_t wheaTitle[80];
-    if (g_novosWhea > 0) swprintf_s(wheaTitle, L"ALERTA WHEA: %d erro(s) detectado(s)!", g_novosWhea);
-    else wcscpy_s(wheaTitle, L"WHEA PCIe (ID 17): 0 novos erros");
+    wchar_t wheaTitle[96];
+    if (g_novosWhea > 0) swprintf_s(wheaTitle, L().wheaAlertFmt, g_novosWhea);
+    else wcscpy_s(wheaTitle, L().wheaOkTitle);
     TextOutW(hdc, 20, 227, wheaTitle, (int)wcslen(wheaTitle));
 
+    wchar_t wheaSub[128];
+    if (g_wheaState == StatusState::Event) {
+        swprintf_s(wheaSub, L().wheaEventFmt, g_wheaTimeStr.c_str(), g_wheaLastRecId);
+    } else if (g_wheaState == StatusState::Cleared) {
+        swprintf_s(wheaSub, L().wheaClearedFmt, g_wheaTimeStr.c_str());
+    } else {
+        wcscpy_s(wheaSub, L().wheaStableSub);
+    }
     SelectObject(hdc, g_fontSmall);
     SetTextColor(hdc, COL_MUTED);
-    TextOutW(hdc, 20, 246, g_wheaDetalhe.c_str(), (int)g_wheaDetalhe.length());
+    TextOutW(hdc, 20, 246, wheaSub, (int)wcslen(wheaSub));
 
     // Caixa Sistema (Críticos)
     RECT rcCrit = { 12, 276, W - 12, 324 };
@@ -520,18 +660,32 @@ void PaintWindow(HWND hwnd) {
 
     SelectObject(hdc, g_fontBold);
     SetTextColor(hdc, g_novosCrit > 0 ? COL_RED_TXT : COL_GREEN_TXT);
-    wchar_t critTitle[80];
-    if (g_novosCrit > 0) swprintf_s(critTitle, L"CRÍTICO: %d falha(s) no sistema!", g_novosCrit);
-    else wcscpy_s(critTitle, L"Sistema (Críticos): 0 ocorrências");
+    wchar_t critTitle[96];
+    if (g_novosCrit > 0) swprintf_s(critTitle, L().critAlertFmt, g_novosCrit);
+    else wcscpy_s(critTitle, L().critOkTitle);
     TextOutW(hdc, 20, 283, critTitle, (int)wcslen(critTitle));
 
+    wchar_t critSub[128];
+    if (g_critState == StatusState::Event) {
+        swprintf_s(critSub, L().critEventFmt, g_critTimeStr.c_str(), g_critLastRecId);
+    } else if (g_critState == StatusState::Cleared) {
+        wcscpy_s(critSub, L().critClearedSub);
+    } else {
+        wcscpy_s(critSub, L().critStableSub);
+    }
     SelectObject(hdc, g_fontSmall);
     SetTextColor(hdc, COL_MUTED);
-    TextOutW(hdc, 20, 302, g_critDetalhe.c_str(), (int)g_critDetalhe.length());
+    TextOutW(hdc, 20, 302, critSub, (int)wcslen(critSub));
 
     // Rodapé
+    wchar_t footerBuf[64];
+    if (!g_lastTickTime.empty()) {
+        swprintf_s(footerBuf, L().updatedFmt, g_lastTickTime.c_str());
+    } else {
+        wcscpy_s(footerBuf, L().startingTxt);
+    }
     SetTextColor(hdc, COL_DIM);
-    TextOutW(hdc, 12, H - 26, g_horaAtualizacao.c_str(), (int)g_horaAtualizacao.length());
+    TextOutW(hdc, 12, H - 26, footerBuf, (int)wcslen(footerBuf));
 
     BitBlt(hdcWin, 0, 0, W, H, hdc, 0, 0, SRCCOPY);
     SelectObject(hdc, oldBm);
@@ -547,11 +701,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             g_fontReg   = CreateFontW(15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
             g_fontSmall = CreateFontW(13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
 
-            g_btnLog = CreateWindowW(L"BUTTON", L"Abrir Log", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON,
-                                     205, 336, 80, 26, hwnd, (HMENU)ID_BTN_LOG, NULL, NULL);
-            g_btnZerar = CreateWindowW(L"BUTTON", L"Zerar Alertas", WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON,
-                                       292, 336, 92, 26, hwnd, (HMENU)ID_BTN_ZERAR, NULL, NULL);
+            g_btnLang = CreateWindowW(L"BUTTON", L().btnLang, WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON,
+                                      158, 336, 36, 26, hwnd, (HMENU)ID_BTN_LANG, NULL, NULL);
+            g_btnLog = CreateWindowW(L"BUTTON", L().btnLog, WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON,
+                                     200, 336, 84, 26, hwnd, (HMENU)ID_BTN_LOG, NULL, NULL);
+            g_btnZerar = CreateWindowW(L"BUTTON", L().btnClear, WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON,
+                                       290, 336, 94, 26, hwnd, (HMENU)ID_BTN_ZERAR, NULL, NULL);
 
+            SendMessageW(g_btnLang, WM_SETFONT, (WPARAM)g_fontSmall, TRUE);
             SendMessageW(g_btnLog, WM_SETFONT, (WPARAM)g_fontSmall, TRUE);
             SendMessageW(g_btnZerar, WM_SETFONT, (WPARAM)g_fontSmall, TRUE);
 
@@ -564,9 +721,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
 
         case WM_COMMAND:
-            if (LOWORD(wParam) == ID_BTN_LOG) {
+            if (LOWORD(wParam) == ID_BTN_LANG) {
+                g_lang = (g_lang == AppLang::PT) ? AppLang::EN : AppLang::PT;
+                SaveLangPref(g_lang);
+                ApplyLanguageUI();
+            } else if (LOWORD(wParam) == ID_BTN_LOG) {
                 if (GetFileAttributesW(LOG_PATH) == INVALID_FILE_ATTRIBUTES) {
-                    AppendLog(L"[" + GetTimestamp(L"FULL") + L"] [INFO] Arquivo de log criado.");
+                    AppendLog(L"[" + GetTimestamp(L"FULL") + L"] " + std::wstring(L().logCreatedMsg));
                 }
                 ShellExecuteW(NULL, L"open", L"notepad.exe", LOG_PATH, NULL, SW_SHOWNORMAL);
             } else if (LOWORD(wParam) == ID_BTN_ZERAR) {
@@ -575,8 +736,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 g_cpuTemp.Reset();
                 g_amdTemp.Reset();
                 CheckSystemEvents(true);
-                g_wheaDetalhe = L"Alertas zerados às " + GetTimestamp(L"TIME") + L" (DEV_AAE0 filtrado)";
-                g_critDetalhe = L"Monitoramento limpo";
+                g_wheaState = StatusState::Cleared;
+                g_wheaTimeStr = GetTimestamp(L"TIME");
+                g_critState = StatusState::Cleared;
+                g_critTimeStr = g_wheaTimeStr;
                 InvalidateRect(hwnd, NULL, FALSE);
             }
             return 0;
@@ -598,6 +761,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 }
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
+    // Detecta o idioma padrão da interface do Windows
+    LANGID uiLang = GetUserDefaultUILanguage();
+    g_lang = LoadLangPref();
+
     // Trava de instância única
     HANDLE hMutex = CreateMutexW(NULL, TRUE, L"Global\\WheaSentinelCppMutex");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
@@ -624,7 +791,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     g_hwndMain = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
         L"WheaSentinelWndClass",
-        L"WheaSentinel  Monitor Térmico & PCIe (C++)",
+        L().winTitle,
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         20, 20, 412, 408,
         NULL, NULL, hInstance, NULL
@@ -642,5 +809,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     if (hMutex) CloseHandle(hMutex);
     return 0;
 }
+
+
 
 
