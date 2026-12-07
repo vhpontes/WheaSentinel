@@ -239,7 +239,7 @@ DWORD WINAPI FleetDispatchThread(LPVOID lpParam) {
         uc.lpszUrlPath  = path; uc.dwUrlPathLength  = 1024;
 
         if (WinHttpCrackUrl(p->webhookUrl.c_str(), 0, 0, &uc)) {
-            HINTERNET hSess = WinHttpOpen(L"WheaSentinel/2.0.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+            HINTERNET hSess = WinHttpOpen(L"WheaSentinel/2.0.2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             if (hSess) {
                 HINTERNET hConn = WinHttpConnect(hSess, host, uc.nPort, 0);
                 if (hConn) {
@@ -285,7 +285,7 @@ void DispatchFleetAlertAsync(const std::wstring& eventType, const std::wstring& 
 
     char jsonBuf[1280];
     snprintf(jsonBuf, sizeof(jsonBuf),
-        "{\"source\":\"WheaSentinel\",\"version\":\"2.0.0\",\"host\":\"%s\",\"timestamp\":\"%s\","
+        "{\"source\":\"WheaSentinel\",\"version\":\"2.0.2\",\"host\":\"%s\",\"timestamp\":\"%s\","
         "\"event_type\":\"%s\",\"severity\":\"%s\",\"hardware_id\":\"%s\",\"summary\":\"%s\","
         "\"telemetry\":{\"cpu_pkg_c\":%.1f,\"cpu_hotspot_c\":%.1f,\"gpu_c\":%.1f,\"nvme_max_c\":%.1f},"
         "\"content\":\"[WheaSentinel | %s] %s: %s\"}",
@@ -294,7 +294,7 @@ void DispatchFleetAlertAsync(const std::wstring& eventType, const std::wstring& 
 
     // Syslog PRI 10 (auth/kernel facility=1, severity=2 critical)
     char syslogBuf[1024];
-    snprintf(syslogBuf, sizeof(syslogBuf), "<10>%s %s WheaSentinel[2.0.0]: [%s] [%s] %s (CPU=%.1fC, Hot=%.1fC, GPU=%.1fC, NVMe=%.1fC)",
+    snprintf(syslogBuf, sizeof(syslogBuf), "<10>%s %s WheaSentinel[2.0.2]: [%s] [%s] %s (CPU=%.1fC, Hot=%.1fC, GPU=%.1fC, NVMe=%.1fC)",
              isoTs, hostUtf8.c_str(), sevUtf8.c_str(), typeUtf8.c_str(), sumUtf8.c_str(), cpuPkgC, cpuHotC, gpuC, nvmeC);
 
     FleetAlertPayload* payload = new FleetAlertPayload();
@@ -1205,7 +1205,9 @@ std::wstring ComputeSha256Hex(const std::string& utf8Data) {
 #define ID_BTN_ZERAR     102
 #define ID_BTN_LANG      103
 #define ID_BTN_EXPORT    104
+#define ID_BTN_SETTINGS  105
 #define ID_TIMER         201
+#define IDI_APP_ICON     1      // WheaSentinel.rc: 1 ICON "WheaSentinel.ico" (v2.0.2)
 #define WM_TRAYICON      (WM_USER + 1)
 #define ID_TRAY_SHOW     301
 #define ID_TRAY_OSD      302
@@ -1218,6 +1220,7 @@ std::wstring ComputeSha256Hex(const std::string& utf8Data) {
 #define ID_TRAY_RELOAD   309
 #define ID_TRAY_LOG      310
 #define ID_TRAY_EXIT     311
+#define ID_TRAY_SETTINGS 312
 
 const COLORREF COL_BG        = RGB(30, 30, 30);
 const COLORREF COL_CARD      = RGB(37, 37, 38);
@@ -1260,6 +1263,7 @@ struct LangPack {
     const wchar_t* btnClear;
     const wchar_t* btnExport;
     const wchar_t* btnLang;
+    const wchar_t* btnSettings;
     const wchar_t* wheaClearedFmt;
     const wchar_t* critClearedSub;
     const wchar_t* wheaEventDevFmt;
@@ -1273,6 +1277,7 @@ struct LangPack {
     const wchar_t* trayIgnoreDevFmt;
     const wchar_t* trayExport;
     const wchar_t* trayTestFleet;
+    const wchar_t* traySettings;
     const wchar_t* trayConfig;
     const wchar_t* trayReload;
     const wchar_t* trayLog;
@@ -1282,7 +1287,7 @@ struct LangPack {
 };
 
 const LangPack LANG_PT = {
-    L"WheaSentinel — Telemetria, Compliance & Fleet (v2.0.0)",
+    L"WheaSentinel — Telemetria, Compliance & Fleet (v2.0.2)",
     L"MONITOR DE DESEMPENHO",
     L"Sensores: Kernel + GPU",
     L"Sensores: Parcial",
@@ -1307,6 +1312,7 @@ const LangPack LANG_PT = {
     L"Zerar",
     L"Compliance",
     L"EN",
+    L"Config",
     L"Alertas zerados às %s",
     L"Monitoramento limpo",
     L"[%s] %s (%s)",
@@ -1320,6 +1326,7 @@ const LangPack LANG_PT = {
     L"Ignorar Dispositivo (%s)",
     L"Exportar Relatório Compliance (HTML)",
     L"Testar Alerta Remoto (Webhook / Syslog)",
+    L"Configura\u00e7\u00f5es (Modal)",
     L"Editar Configuração (config.ini)",
     L"Recarregar config.ini",
     L"Abrir Log de Eventos",
@@ -1329,7 +1336,7 @@ const LangPack LANG_PT = {
 };
 
 const LangPack LANG_EN = {
-    L"WheaSentinel — Telemetry, Compliance & Fleet (v2.0.0)",
+    L"WheaSentinel — Telemetry, Compliance & Fleet (v2.0.2)",
     L"PERFORMANCE MONITOR",
     L"Sensors: Kernel + GPU",
     L"Sensors: Partial",
@@ -1354,6 +1361,7 @@ const LangPack LANG_EN = {
     L"Clear",
     L"Compliance",
     L"PT",
+    L"Cfg",
     L"Alerts cleared at %s",
     L"Monitoring clean",
     L"[%s] %s (%s)",
@@ -1367,6 +1375,7 @@ const LangPack LANG_EN = {
     L"Ignore Device (%s)",
     L"Export Compliance Report (HTML)",
     L"Test Fleet Alert (Webhook / Syslog)",
+    L"Settings (Modal)",
     L"Edit Configuration (config.ini)",
     L"Reload config.ini",
     L"Open Event Log",
@@ -1446,7 +1455,8 @@ PDH_HCOUNTER g_gpuCounter = NULL;
 ULONGLONG g_prevIdle = 0, g_prevKernel = 0, g_prevUser = 0;
 
 HFONT g_fontBold = NULL, g_fontReg = NULL, g_fontSmall = NULL;
-HWND g_hwndMain = NULL, g_btnLog = NULL, g_btnZerar = NULL, g_btnExport = NULL, g_btnLang = NULL;
+HWND g_hwndMain = NULL, g_btnLog = NULL, g_btnZerar = NULL, g_btnExport = NULL, g_btnLang = NULL, g_btnSettings = NULL;
+HWND g_hwndSettings = NULL;
 
 NOTIFYICONDATAW g_nid = {};
 HICON g_iconGreen = NULL;
@@ -1648,6 +1658,7 @@ void ApplyWindowMode(HWND hwnd) {
         if (g_btnExport) ShowWindow(g_btnExport, SW_HIDE);
         if (g_btnLog)    ShowWindow(g_btnLog, SW_HIDE);
         if (g_btnZerar)  ShowWindow(g_btnZerar, SW_HIDE);
+        if (g_btnSettings) ShowWindow(g_btnSettings, SW_HIDE);
         SetWindowPos(hwnd, HWND_TOPMOST, g_cfg.windowX, g_cfg.windowY, 412, 368, SWP_FRAMECHANGED | SWP_NOACTIVATE);
     } else {
         style |= (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX);
@@ -1658,6 +1669,7 @@ void ApplyWindowMode(HWND hwnd) {
         if (g_btnExport) ShowWindow(g_btnExport, SW_SHOW);
         if (g_btnLog)    ShowWindow(g_btnLog, SW_SHOW);
         if (g_btnZerar)  ShowWindow(g_btnZerar, SW_SHOW);
+        if (g_btnSettings) ShowWindow(g_btnSettings, SW_SHOW);
         HWND zOrder = g_cfg.alwaysOnTop ? HWND_TOPMOST : HWND_NOTOPMOST;
         SetWindowPos(hwnd, zOrder, g_cfg.windowX, g_cfg.windowY, 412, 436, SWP_FRAMECHANGED | SWP_NOACTIVATE);
     }
@@ -1690,7 +1702,7 @@ void ExportComplianceHtmlReport() {
 
     std::wstring body;
     body += L"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>";
-    body += L"<title>WheaSentinel v2.0.0 — Hardware Telemetry &amp; Compliance Audit Report</title>";
+    body += L"<title>WheaSentinel v2.0.2 — Hardware Telemetry &amp; Compliance Audit Report</title>";
     body += L"<style>body{font-family:'Segoe UI',sans-serif;background:#121212;color:#eaeaea;margin:32px;line-height:1.5}"
             L"h1{color:#4fc3f7;margin-bottom:4px}h2{color:#81d4fa;border-bottom:1px solid #333;padding-bottom:6px;margin-top:26px}"
             L".meta{color:#9e9e9e;font-size:13px;margin-bottom:20px}"
@@ -1702,7 +1714,7 @@ void ExportComplianceHtmlReport() {
             L".sha{font-family:Consolas,monospace;background:#1a1a1a;padding:8px 12px;border:1px solid #333;color:#81d4fa;font-size:12px;margin-top:16px}"
             L".footer{margin-top:28px;font-size:12px;color:#888;border-top:1px solid #2e2e2e;padding-top:12px}</style></head><body>";
 
-    body += L"<h1>WheaSentinel v2.0.0 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
+    body += L"<h1>WheaSentinel v2.0.2 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
     body += L"<div class='meta'>Host: <strong>" + std::wstring(compName) + L"</strong> | Generated: <strong>" + genTs + L"</strong> | Uptime: <strong>" + comp.uptimeStr + L"</strong></div>";
 
     bool compliant = (g_novosWhea == 0 && g_novosCrit == 0);
@@ -1949,6 +1961,7 @@ void ApplyLanguageUI() {
     SetWindowTextW(g_btnZerar, L().btnClear);
     SetWindowTextW(g_btnExport, L().btnExport);
     SetWindowTextW(g_btnLang, L().btnLang);
+    SetWindowTextW(g_btnSettings, L().btnSettings);
     InvalidateRect(g_hwndMain, NULL, FALSE);
 }
 
@@ -2270,6 +2283,7 @@ void ShowTrayContextMenu(HWND hwnd) {
     }
     AppendMenuW(hMenu, MF_STRING, ID_TRAY_EXPORT,    L().trayExport);
     AppendMenuW(hMenu, MF_STRING, ID_TRAY_TESTFLEET, L().trayTestFleet);
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_SETTINGS,  L().traySettings);
     AppendMenuW(hMenu, MF_STRING, ID_TRAY_CONFIG,    L().trayConfig);
     AppendMenuW(hMenu, MF_STRING, ID_TRAY_RELOAD,    L().trayReload);
     AppendMenuW(hMenu, MF_STRING, ID_TRAY_LOG,       L().trayLog);
@@ -2281,6 +2295,447 @@ void ShowTrayContextMenu(HWND hwnd) {
     DestroyMenu(hMenu);
 }
 
+// ============================================================================
+// Native Win32 Settings Modal (v2.0.2) - SettingsWndProc
+// Dark-themed owner-disabled modal that edits every config.ini key
+// ([Thresholds], [Display], [Alerts], [Telemetry], [Fleet]) and applies it live.
+// PT-BR strings use \uXXXX escapes to stay codepage-safe.
+// ============================================================================
+#define IDC_SET_POLL        1001
+#define IDC_SET_CPU         1002
+#define IDC_SET_GPU         1003
+#define IDC_SET_NVME        1004
+#define IDC_SET_STARTMIN    1005
+#define IDC_SET_TOPMOST     1006
+#define IDC_SET_OSD         1007
+#define IDC_SET_OPACITY     1008
+#define IDC_SET_BEEP        1009
+#define IDC_SET_BALLOONS    1010
+#define IDC_SET_CSV         1011
+#define IDC_SET_CSVINT      1012
+#define IDC_SET_WEBHOOK     1013
+#define IDC_SET_URL         1014
+#define IDC_SET_SYSLOG      1015
+#define IDC_SET_HOST        1016
+#define IDC_SET_PORT        1017
+#define IDC_SET_OPENINI     1102
+
+struct SettingsText {
+    const wchar_t* title;
+    const wchar_t* grpThresholds;
+    const wchar_t* lblPoll;
+    const wchar_t* lblCpu;
+    const wchar_t* lblGpu;
+    const wchar_t* lblNvme;
+    const wchar_t* grpDisplay;
+    const wchar_t* chkStartMin;
+    const wchar_t* chkTopmost;
+    const wchar_t* chkOsd;
+    const wchar_t* lblOpacity;
+    const wchar_t* grpAlerts;
+    const wchar_t* chkBeep;
+    const wchar_t* chkBalloons;
+    const wchar_t* grpTelemetry;
+    const wchar_t* chkCsv;
+    const wchar_t* lblCsvInt;
+    const wchar_t* grpFleet;
+    const wchar_t* chkWebhook;
+    const wchar_t* lblUrl;
+    const wchar_t* chkSyslog;
+    const wchar_t* lblHost;
+    const wchar_t* lblPort;
+    const wchar_t* btnSave;
+    const wchar_t* btnCancel;
+    const wchar_t* btnOpenIni;
+    const wchar_t* fileFmt;
+    const wchar_t* errTitle;
+    const wchar_t* errUrl;
+    const wchar_t* errHost;
+};
+
+const SettingsText SETTINGS_PT = {
+    L"Configura\u00e7\u00f5es \u2014 WheaSentinel v2.0.2",
+    L"Limiares e Leitura [Thresholds]",
+    L"Intervalo de leitura (ms, 500\u201310000)",
+    L"Alerta de CPU (\u00b0C, 50\u2013115)",
+    L"Alerta de GPU (\u00b0C, 50\u2013115)",
+    L"Alerta de NVMe (\u00b0C, 45\u201395)",
+    L"Exibi\u00e7\u00e3o e OSD [Display]",
+    L"Iniciar minimizado na bandeja",
+    L"Sempre vis\u00edvel (sobre outras janelas)",
+    L"Modo OSD transparente (click-through)",
+    L"Opacidade do OSD (80\u2013255)",
+    L"Alertas Locais [Alerts]",
+    L"Bipe sonoro em eventos WHEA / cr\u00edticos",
+    L"Bal\u00f5es de notifica\u00e7\u00e3o na bandeja",
+    L"Telemetria [Telemetry]",
+    L"Grava\u00e7\u00e3o cont\u00ednua em CSV",
+    L"Intervalo do CSV (s, 1\u20133600)",
+    L"Encaminhamento para Frotas [Fleet]",
+    L"Enviar Webhook JSON (HTTP / HTTPS)",
+    L"URL:",
+    L"Enviar UDP Syslog",
+    L"Host:",
+    L"Porta:",
+    L"Salvar && Aplicar",
+    L"Cancelar",
+    L"Abrir config.ini",
+    L"Arquivo: %s",
+    L"WheaSentinel \u2014 Configura\u00e7\u00f5es",
+    L"A URL do Webhook deve come\u00e7ar com http:// ou https://.",
+    L"Informe o host do Syslog (nome ou IP)."
+};
+
+const SettingsText SETTINGS_EN = {
+    L"Settings \u2014 WheaSentinel v2.0.2",
+    L"Thresholds & Polling [Thresholds]",
+    L"Polling interval (ms, 500\u201310000)",
+    L"CPU alert (\u00b0C, 50\u2013115)",
+    L"GPU alert (\u00b0C, 50\u2013115)",
+    L"NVMe alert (\u00b0C, 45\u201395)",
+    L"Display & OSD [Display]",
+    L"Start minimized to tray",
+    L"Always on top",
+    L"Transparent OSD overlay (click-through)",
+    L"OSD opacity (80\u2013255)",
+    L"Local Alerts [Alerts]",
+    L"Beep on WHEA / critical events",
+    L"System Tray notification balloons",
+    L"Telemetry [Telemetry]",
+    L"Continuous CSV telemetry log",
+    L"CSV interval (s, 1\u20133600)",
+    L"Fleet Forwarding [Fleet]",
+    L"Send JSON Webhook (HTTP / HTTPS)",
+    L"URL:",
+    L"Send UDP Syslog",
+    L"Host:",
+    L"Port:",
+    L"Save && Apply",
+    L"Cancel",
+    L"Open config.ini",
+    L"File: %s",
+    L"WheaSentinel \u2014 Settings",
+    L"The Webhook URL must start with http:// or https://.",
+    L"Please enter the Syslog host (name or IP)."
+};
+
+const SettingsText& ST() { return (g_lang == AppLang::PT) ? SETTINGS_PT : SETTINGS_EN; }
+
+const COLORREF COL_EDIT_BG = RGB(45, 45, 48);
+HBRUSH g_brSettingsBg   = NULL;
+HBRUSH g_brSettingsEdit = NULL;
+
+// Re-applies the in-memory g_cfg to the running monitor (timer, window mode, CSV, repaint).
+void ApplyRuntimeConfig(HWND hwnd) {
+    KillTimer(hwnd, ID_TIMER);
+    SetTimer(hwnd, ID_TIMER, (UINT)g_cfg.pollIntervalMs, NULL);
+    g_lastCsvTickMs = 0;
+    g_thermalBalloonSent = false;
+    ApplyWindowMode(hwnd);
+    TickMonitor();
+}
+
+std::wstring TrimWide(const std::wstring& s) {
+    size_t b = 0, e = s.size();
+    while (b < e && iswspace(s[b])) ++b;
+    while (e > b && iswspace(s[e - 1])) --e;
+    return s.substr(b, e - b);
+}
+
+std::wstring GetCtrlText(HWND dlg, int id) {
+    HWND h = GetDlgItem(dlg, id);
+    int len = h ? GetWindowTextLengthW(h) : 0;
+    if (len <= 0) return L"";
+    std::wstring buf(len + 1, L'\0');
+    GetWindowTextW(h, &buf[0], len + 1);
+    buf.resize(len);
+    return TrimWide(buf);
+}
+
+int GetCtrlInt(HWND dlg, int id, int def, int lo, int hi) {
+    std::wstring t = GetCtrlText(dlg, id);
+    int v = t.empty() ? def : _wtoi(t.c_str());
+    return std::max(lo, std::min(hi, v));
+}
+
+bool IsChecked(HWND dlg, int id) { return IsDlgButtonChecked(dlg, id) == BST_CHECKED; }
+
+void SetCtrlInt(HWND dlg, int id, int v) {
+    wchar_t b[32];
+    swprintf_s(b, L"%d", v);
+    SetDlgItemTextW(dlg, id, b);
+}
+
+void UpdateSettingsEnableState(HWND dlg) {
+    bool wh = IsChecked(dlg, IDC_SET_WEBHOOK);
+    bool sl = IsChecked(dlg, IDC_SET_SYSLOG);
+    EnableWindow(GetDlgItem(dlg, IDC_SET_URL),  wh);
+    EnableWindow(GetDlgItem(dlg, IDC_SET_HOST), sl);
+    EnableWindow(GetDlgItem(dlg, IDC_SET_PORT), sl);
+    EnableWindow(GetDlgItem(dlg, IDC_SET_CSVINT), IsChecked(dlg, IDC_SET_CSV));
+    EnableWindow(GetDlgItem(dlg, IDC_SET_OPACITY), IsChecked(dlg, IDC_SET_OSD));
+}
+
+// Validates the form, writes every key to config.ini, reloads and applies it live.
+bool SaveSettingsFromModal(HWND dlg) {
+    SentinelConfig nc = g_cfg;
+    nc.pollIntervalMs = GetCtrlInt(dlg, IDC_SET_POLL, 2000, 500, 10000);
+    nc.cpuAlertC      = GetCtrlInt(dlg, IDC_SET_CPU,  85, 50, 115);
+    nc.gpuAlertC      = GetCtrlInt(dlg, IDC_SET_GPU,  85, 50, 115);
+    nc.nvmeAlertC     = GetCtrlInt(dlg, IDC_SET_NVME, 70, 45, 95);
+    nc.startMinimized = IsChecked(dlg, IDC_SET_STARTMIN);
+    nc.alwaysOnTop    = IsChecked(dlg, IDC_SET_TOPMOST);
+    nc.osdMode        = IsChecked(dlg, IDC_SET_OSD);
+    nc.osdOpacity     = GetCtrlInt(dlg, IDC_SET_OPACITY, 215, 80, 255);
+    nc.enableBeep         = IsChecked(dlg, IDC_SET_BEEP);
+    nc.enableTrayBalloons = IsChecked(dlg, IDC_SET_BALLOONS);
+    nc.enableCsvLog   = IsChecked(dlg, IDC_SET_CSV);
+    nc.csvIntervalSec = GetCtrlInt(dlg, IDC_SET_CSVINT, 5, 1, 3600);
+    nc.enableWebhook  = IsChecked(dlg, IDC_SET_WEBHOOK);
+    nc.webhookUrl     = GetCtrlText(dlg, IDC_SET_URL);
+    nc.enableSyslog   = IsChecked(dlg, IDC_SET_SYSLOG);
+    nc.syslogHost     = GetCtrlText(dlg, IDC_SET_HOST);
+    nc.syslogPort     = GetCtrlInt(dlg, IDC_SET_PORT, 514, 1, 65535);
+
+    if (nc.enableWebhook) {
+        std::wstring low = nc.webhookUrl;
+        for (auto& c : low) c = (wchar_t)towlower(c);
+        if (low.rfind(L"http://", 0) != 0 && low.rfind(L"https://", 0) != 0) {
+            MessageBoxW(dlg, ST().errUrl, ST().errTitle, MB_OK | MB_ICONWARNING);
+            SetFocus(GetDlgItem(dlg, IDC_SET_URL));
+            return false;
+        }
+    }
+    if (nc.enableSyslog && nc.syslogHost.empty()) {
+        MessageBoxW(dlg, ST().errHost, ST().errTitle, MB_OK | MB_ICONWARNING);
+        SetFocus(GetDlgItem(dlg, IDC_SET_HOST));
+        return false;
+    }
+    if (nc.syslogHost.empty()) nc.syslogHost = L"127.0.0.1";
+
+    // Keep the panel where the user left it (the modal does not edit WindowX / WindowY).
+    SaveWindowPositionToConfig(g_hwndMain);
+
+    std::wstring ini = GetConfigIniPath();
+    WriteIniInt(L"Thresholds", L"PollIntervalMs", nc.pollIntervalMs, ini);
+    WriteIniInt(L"Thresholds", L"CpuTempAlertC",  (int)nc.cpuAlertC,  ini);
+    WriteIniInt(L"Thresholds", L"GpuTempAlertC",  (int)nc.gpuAlertC,  ini);
+    WriteIniInt(L"Thresholds", L"NvmeTempAlertC", (int)nc.nvmeAlertC, ini);
+    WriteIniInt(L"Display", L"StartMinimized", nc.startMinimized ? 1 : 0, ini);
+    WriteIniInt(L"Display", L"AlwaysOnTop",    nc.alwaysOnTop ? 1 : 0, ini);
+    WriteIniInt(L"Display", L"OsdMode",        nc.osdMode ? 1 : 0, ini);
+    WriteIniInt(L"Display", L"OsdOpacity",     nc.osdOpacity, ini);
+    WriteIniInt(L"Alerts", L"EnableBeep",         nc.enableBeep ? 1 : 0, ini);
+    WriteIniInt(L"Alerts", L"EnableTrayBalloons", nc.enableTrayBalloons ? 1 : 0, ini);
+    WriteIniInt(L"Telemetry", L"EnableCsvLog",   nc.enableCsvLog ? 1 : 0, ini);
+    WriteIniInt(L"Telemetry", L"CsvIntervalSec", nc.csvIntervalSec, ini);
+    WriteIniInt(L"Fleet", L"EnableWebhook", nc.enableWebhook ? 1 : 0, ini);
+    WritePrivateProfileStringW(L"Fleet", L"WebhookUrl", nc.webhookUrl.c_str(), ini.c_str());
+    WriteIniInt(L"Fleet", L"EnableSyslog", nc.enableSyslog ? 1 : 0, ini);
+    WritePrivateProfileStringW(L"Fleet", L"SyslogHost", nc.syslogHost.c_str(), ini.c_str());
+    WriteIniInt(L"Fleet", L"SyslogPort", nc.syslogPort, ini);
+
+    LoadOrCreateConfig();          // single source of truth: re-read what was persisted
+    ApplyRuntimeConfig(g_hwndMain);
+    return true;
+}
+
+HWND AddSetCtrl(HWND parent, const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int w, int h, int id, DWORD exStyle = 0) {
+    HWND c = CreateWindowExW(exStyle, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h,
+                             parent, (HMENU)(INT_PTR)id, GetModuleHandleW(NULL), NULL);
+    SendMessageW(c, WM_SETFONT, (WPARAM)g_fontReg, TRUE);
+    return c;
+}
+
+void BuildSettingsControls(HWND dlg) {
+    const SettingsText& t = ST();
+    const int GX = 12, GW = 416, LX = 26, LW = 262, EX = 300, EW = 110, RH = 24;
+    const DWORD NUM = WS_TABSTOP | ES_NUMBER | ES_AUTOHSCROLL;
+    const DWORD TXT = WS_TABSTOP | ES_AUTOHSCROLL;
+    const DWORD CHK = WS_TABSTOP | BS_AUTOCHECKBOX;
+    int y = 10;
+
+    // [Thresholds]
+    AddSetCtrl(dlg, L"BUTTON", t.grpThresholds, BS_GROUPBOX, GX, y, GW, 136, -1);
+    AddSetCtrl(dlg, L"STATIC", t.lblPoll, 0, LX, y + 26,  LW, 20, -1);
+    AddSetCtrl(dlg, L"EDIT",   L"", NUM | WS_GROUP, EX, y + 24,  EW, RH, IDC_SET_POLL, WS_EX_CLIENTEDGE);
+    AddSetCtrl(dlg, L"STATIC", t.lblCpu,  0, LX, y + 54,  LW, 20, -1);
+    AddSetCtrl(dlg, L"EDIT",   L"", NUM, EX, y + 52,  EW, RH, IDC_SET_CPU, WS_EX_CLIENTEDGE);
+    AddSetCtrl(dlg, L"STATIC", t.lblGpu,  0, LX, y + 82,  LW, 20, -1);
+    AddSetCtrl(dlg, L"EDIT",   L"", NUM, EX, y + 80,  EW, RH, IDC_SET_GPU, WS_EX_CLIENTEDGE);
+    AddSetCtrl(dlg, L"STATIC", t.lblNvme, 0, LX, y + 110, LW, 20, -1);
+    AddSetCtrl(dlg, L"EDIT",   L"", NUM, EX, y + 108, EW, RH, IDC_SET_NVME, WS_EX_CLIENTEDGE);
+    y += 144;
+
+    // [Display]
+    AddSetCtrl(dlg, L"BUTTON", t.grpDisplay, BS_GROUPBOX, GX, y, GW, 130, -1);
+    AddSetCtrl(dlg, L"BUTTON", t.chkStartMin, CHK, LX, y + 22, 380, 22, IDC_SET_STARTMIN);
+    AddSetCtrl(dlg, L"BUTTON", t.chkTopmost,  CHK, LX, y + 46, 380, 22, IDC_SET_TOPMOST);
+    AddSetCtrl(dlg, L"BUTTON", t.chkOsd,      CHK, LX, y + 70, 380, 22, IDC_SET_OSD);
+    AddSetCtrl(dlg, L"STATIC", t.lblOpacity, 0, LX, y + 100, LW, 20, -1);
+    AddSetCtrl(dlg, L"EDIT",   L"", NUM, EX, y + 98, EW, RH, IDC_SET_OPACITY, WS_EX_CLIENTEDGE);
+    y += 138;
+
+    // [Alerts]
+    AddSetCtrl(dlg, L"BUTTON", t.grpAlerts, BS_GROUPBOX, GX, y, GW, 76, -1);
+    AddSetCtrl(dlg, L"BUTTON", t.chkBeep,     CHK, LX, y + 22, 380, 22, IDC_SET_BEEP);
+    AddSetCtrl(dlg, L"BUTTON", t.chkBalloons, CHK, LX, y + 46, 380, 22, IDC_SET_BALLOONS);
+    y += 84;
+
+    // [Telemetry]
+    AddSetCtrl(dlg, L"BUTTON", t.grpTelemetry, BS_GROUPBOX, GX, y, GW, 80, -1);
+    AddSetCtrl(dlg, L"BUTTON", t.chkCsv, CHK, LX, y + 22, 380, 22, IDC_SET_CSV);
+    AddSetCtrl(dlg, L"STATIC", t.lblCsvInt, 0, LX, y + 52, LW, 20, -1);
+    AddSetCtrl(dlg, L"EDIT",   L"", NUM, EX, y + 50, EW, RH, IDC_SET_CSVINT, WS_EX_CLIENTEDGE);
+    y += 88;
+
+    // [Fleet]
+    AddSetCtrl(dlg, L"BUTTON", t.grpFleet, BS_GROUPBOX, GX, y, GW, 136, -1);
+    AddSetCtrl(dlg, L"BUTTON", t.chkWebhook, CHK, LX, y + 22, 380, 22, IDC_SET_WEBHOOK);
+    AddSetCtrl(dlg, L"STATIC", t.lblUrl, 0, LX, y + 52, 44, 20, -1);
+    HWND hUrl = AddSetCtrl(dlg, L"EDIT", L"", TXT, LX + 48, y + 50, 342, RH, IDC_SET_URL, WS_EX_CLIENTEDGE);
+    SendMessageW(hUrl, EM_SETLIMITTEXT, 511, 0);
+    AddSetCtrl(dlg, L"BUTTON", t.chkSyslog, CHK, LX, y + 80, 380, 22, IDC_SET_SYSLOG);
+    AddSetCtrl(dlg, L"STATIC", t.lblHost, 0, LX, y + 108, 44, 20, -1);
+    HWND hHost = AddSetCtrl(dlg, L"EDIT", L"", TXT, LX + 48, y + 106, 190, RH, IDC_SET_HOST, WS_EX_CLIENTEDGE);
+    SendMessageW(hHost, EM_SETLIMITTEXT, 255, 0);
+    AddSetCtrl(dlg, L"STATIC", t.lblPort, 0, LX + 252, y + 108, 52, 20, -1);
+    AddSetCtrl(dlg, L"EDIT",   L"", NUM, LX + 306, y + 106, 84, RH, IDC_SET_PORT, WS_EX_CLIENTEDGE);
+    y += 144;
+
+    // Footer: active config.ini path + action buttons
+    wchar_t fileBuf[MAX_PATH + 32];
+    swprintf_s(fileBuf, t.fileFmt, GetConfigIniPath().c_str());
+    HWND hFile = AddSetCtrl(dlg, L"STATIC", fileBuf, SS_PATHELLIPSIS, GX, y, GW, 18, -1);
+    SendMessageW(hFile, WM_SETFONT, (WPARAM)g_fontSmall, TRUE);
+    y += 24;
+    AddSetCtrl(dlg, L"BUTTON", t.btnOpenIni, WS_TABSTOP | BS_PUSHBUTTON, GX, y, 118, 28, IDC_SET_OPENINI);
+    AddSetCtrl(dlg, L"BUTTON", t.btnCancel,  WS_TABSTOP | BS_PUSHBUTTON, 228, y, 90, 28, IDCANCEL);
+    AddSetCtrl(dlg, L"BUTTON", t.btnSave,    WS_TABSTOP | BS_DEFPUSHBUTTON, 324, y, 104, 28, IDOK);
+
+    // Populate from the live configuration
+    SetCtrlInt(dlg, IDC_SET_POLL, g_cfg.pollIntervalMs);
+    SetCtrlInt(dlg, IDC_SET_CPU,  (int)g_cfg.cpuAlertC);
+    SetCtrlInt(dlg, IDC_SET_GPU,  (int)g_cfg.gpuAlertC);
+    SetCtrlInt(dlg, IDC_SET_NVME, (int)g_cfg.nvmeAlertC);
+    CheckDlgButton(dlg, IDC_SET_STARTMIN, g_cfg.startMinimized ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(dlg, IDC_SET_TOPMOST,  g_cfg.alwaysOnTop ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(dlg, IDC_SET_OSD,      g_cfg.osdMode ? BST_CHECKED : BST_UNCHECKED);
+    SetCtrlInt(dlg, IDC_SET_OPACITY, g_cfg.osdOpacity);
+    CheckDlgButton(dlg, IDC_SET_BEEP,     g_cfg.enableBeep ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(dlg, IDC_SET_BALLOONS, g_cfg.enableTrayBalloons ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(dlg, IDC_SET_CSV,      g_cfg.enableCsvLog ? BST_CHECKED : BST_UNCHECKED);
+    SetCtrlInt(dlg, IDC_SET_CSVINT, g_cfg.csvIntervalSec);
+    CheckDlgButton(dlg, IDC_SET_WEBHOOK,  g_cfg.enableWebhook ? BST_CHECKED : BST_UNCHECKED);
+    SetDlgItemTextW(dlg, IDC_SET_URL, g_cfg.webhookUrl.c_str());
+    CheckDlgButton(dlg, IDC_SET_SYSLOG,   g_cfg.enableSyslog ? BST_CHECKED : BST_UNCHECKED);
+    SetDlgItemTextW(dlg, IDC_SET_HOST, g_cfg.syslogHost.c_str());
+    SetCtrlInt(dlg, IDC_SET_PORT, g_cfg.syslogPort);
+    UpdateSettingsEnableState(dlg);
+}
+
+void CloseSettingsModal(HWND dlg) {
+    // Re-enable the owner before destroying so activation returns to the main panel.
+    if (g_hwndMain) EnableWindow(g_hwndMain, TRUE);
+    DestroyWindow(dlg);
+    if (g_hwndMain && IsWindowVisible(g_hwndMain)) SetForegroundWindow(g_hwndMain);
+}
+
+LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+        case WM_CREATE:
+            if (!g_brSettingsBg)   g_brSettingsBg   = CreateSolidBrush(COL_BG);
+            if (!g_brSettingsEdit) g_brSettingsEdit = CreateSolidBrush(COL_EDIT_BG);
+            BuildSettingsControls(hwnd);
+            return 0;
+
+        case WM_CTLCOLORSTATIC: {
+            HDC hdc = (HDC)wParam;
+            HWND ctl = (HWND)lParam;
+            SetBkColor(hdc, COL_BG);
+            SetTextColor(hdc, IsWindowEnabled(ctl) ? COL_TEXT : COL_DIM);  // also disabled edits
+            return (LRESULT)g_brSettingsBg;
+        }
+        case WM_CTLCOLOREDIT: {
+            HDC hdc = (HDC)wParam;
+            SetTextColor(hdc, COL_TEXT);
+            SetBkColor(hdc, COL_EDIT_BG);
+            return (LRESULT)g_brSettingsEdit;
+        }
+        case WM_CTLCOLORBTN:
+            return (LRESULT)g_brSettingsBg;
+
+        case WM_COMMAND:
+            switch (LOWORD(wParam)) {
+                case IDC_SET_WEBHOOK:
+                case IDC_SET_SYSLOG:
+                case IDC_SET_CSV:
+                case IDC_SET_OSD:
+                    if (HIWORD(wParam) == BN_CLICKED) UpdateSettingsEnableState(hwnd);
+                    return 0;
+                case IDOK:
+                    if (SaveSettingsFromModal(hwnd)) CloseSettingsModal(hwnd);
+                    return 0;
+                case IDCANCEL:
+                    CloseSettingsModal(hwnd);
+                    return 0;
+                case IDC_SET_OPENINI:
+                    ShellExecuteW(NULL, L"open", L"notepad.exe", GetConfigIniPath().c_str(), NULL, SW_SHOWNORMAL);
+                    return 0;
+            }
+            break;
+
+        case WM_CLOSE:
+            CloseSettingsModal(hwnd);
+            return 0;
+
+        case WM_DESTROY:
+            g_hwndSettings = NULL;
+            return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+void ShowSettingsModal(HWND owner) {
+    if (g_hwndSettings) {  // already open: just bring it forward
+        ShowWindow(g_hwndSettings, SW_SHOW);
+        SetForegroundWindow(g_hwndSettings);
+        return;
+    }
+    static bool registered = false;
+    HINSTANCE hInst = GetModuleHandleW(NULL);
+    if (!registered) {
+        WNDCLASSEXW wc = { sizeof(WNDCLASSEXW) };
+        wc.lpfnWndProc   = SettingsWndProc;
+        wc.hInstance     = hInst;
+        wc.lpszClassName = L"WheaSentinelSettingsClass";
+        wc.hCursor       = LoadCursor(NULL, IDC_ARROW);
+        wc.hIcon         = LoadIconW(hInst, MAKEINTRESOURCEW(IDI_APP_ICON));
+        wc.hIconSm       = (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON, 16, 16, 0);
+        wc.hbrBackground = CreateSolidBrush(COL_BG);
+        registered = (RegisterClassExW(&wc) != 0);
+    }
+
+    const DWORD style   = WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    const DWORD exStyle = WS_EX_DLGMODALFRAME | WS_EX_TOPMOST | WS_EX_CONTROLPARENT;
+    RECT rc = { 0, 0, 440, 676 };
+    AdjustWindowRectEx(&rc, style, FALSE, exStyle);
+    int w = rc.right - rc.left, h = rc.bottom - rc.top;
+
+    RECT work = {};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    int x = work.left + ((work.right - work.left) - w) / 2;
+    int y = work.top + std::max(0L, ((work.bottom - work.top) - h) / 2);
+
+    g_hwndSettings = CreateWindowExW(exStyle, L"WheaSentinelSettingsClass", ST().title, style,
+                                     x, y, w, h, owner, NULL, hInst, NULL);
+    if (!g_hwndSettings) return;
+    EnableWindow(owner, FALSE);  // modal: block the main panel until Save / Cancel
+    ShowWindow(g_hwndSettings, SW_SHOW);
+    SetForegroundWindow(g_hwndSettings);
+    SetFocus(GetDlgItem(g_hwndSettings, IDC_SET_POLL));
+}
+
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE: {
@@ -2288,15 +2743,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             g_fontReg   = CreateFontW(15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
             g_fontSmall = CreateFontW(13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
 
+            // v2.0.2: bottom bar re-laid out to fit the Settings (Cfg / Config) button
+            g_btnSettings = CreateWindowW(L"BUTTON", L().btnSettings, WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON,
+                                        146, 364, 46, 26, hwnd, (HMENU)ID_BTN_SETTINGS, NULL, NULL);
             g_btnLang   = CreateWindowW(L"BUTTON", L().btnLang, WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON,
-                                        146, 364, 34, 26, hwnd, (HMENU)ID_BTN_LANG, NULL, NULL);
+                                        196, 364, 30, 26, hwnd, (HMENU)ID_BTN_LANG, NULL, NULL);
             g_btnExport = CreateWindowW(L"BUTTON", L().btnExport, WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON,
-                                        186, 364, 78, 26, hwnd, (HMENU)ID_BTN_EXPORT, NULL, NULL);
+                                        230, 364, 72, 26, hwnd, (HMENU)ID_BTN_EXPORT, NULL, NULL);
             g_btnLog    = CreateWindowW(L"BUTTON", L().btnLog, WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON,
-                                        270, 364, 50, 26, hwnd, (HMENU)ID_BTN_LOG, NULL, NULL);
+                                        306, 364, 36, 26, hwnd, (HMENU)ID_BTN_LOG, NULL, NULL);
             g_btnZerar  = CreateWindowW(L"BUTTON", L().btnClear, WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON,
-                                        326, 364, 58, 26, hwnd, (HMENU)ID_BTN_ZERAR, NULL, NULL);
+                                        346, 364, 42, 26, hwnd, (HMENU)ID_BTN_ZERAR, NULL, NULL);
 
+            SendMessageW(g_btnSettings, WM_SETFONT, (WPARAM)g_fontSmall, TRUE);
             SendMessageW(g_btnLang,   WM_SETFONT, (WPARAM)g_fontSmall, TRUE);
             SendMessageW(g_btnExport, WM_SETFONT, (WPARAM)g_fontSmall, TRUE);
             SendMessageW(g_btnLog,    WM_SETFONT, (WPARAM)g_fontSmall, TRUE);
@@ -2347,19 +2806,20 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     double maxNv = 0.0;
                     for (const auto& d : g_nvmeDrives) if (d.online && d.currentC > maxNv) maxNv = d.currentC;
                     DispatchFleetAlertAsync(L"FLEET_TEST_PING", L"INFO",
-                                            L"WheaSentinel v2.0.0 connectivity test alert",
+                                            L"WheaSentinel v2.0.2 connectivity test alert",
                                             L"TEST_OK", g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current, maxNv);
                     break;
                 }
                 case ID_TRAY_CONFIG:
                     ShellExecuteW(NULL, L"open", L"notepad.exe", GetConfigIniPath().c_str(), NULL, SW_SHOWNORMAL);
                     break;
+                case ID_BTN_SETTINGS:
+                case ID_TRAY_SETTINGS:
+                    ShowSettingsModal(hwnd);
+                    break;
                 case ID_TRAY_RELOAD:
                     LoadOrCreateConfig();
-                    KillTimer(hwnd, ID_TIMER);
-                    SetTimer(hwnd, ID_TIMER, (UINT)g_cfg.pollIntervalMs, NULL);
-                    ApplyWindowMode(hwnd);
-                    TickMonitor();
+                    ApplyRuntimeConfig(hwnd);
                     break;
                 case ID_BTN_LOG:
                 case ID_TRAY_LOG:
@@ -2429,6 +2889,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     wc.hInstance = hInstance;
     wc.lpszClassName = L"WheaSentinelWndClass";
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+    wc.hIcon   = LoadIconW(hInstance, MAKEINTRESOURCEW(IDI_APP_ICON));
+    wc.hIconSm = (HICON)LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON, 16, 16, 0);
     wc.hbrBackground = CreateSolidBrush(COL_BG);
     RegisterClassExW(&wc);
 
@@ -2447,6 +2909,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
 
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0)) {
+        // Keyboard navigation (Tab / Enter / Esc) inside the Settings modal
+        if (g_hwndSettings && IsDialogMessageW(g_hwndSettings, &msg)) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
