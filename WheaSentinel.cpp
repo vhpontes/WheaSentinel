@@ -56,6 +56,7 @@ struct SentinelConfig {
     int windowY         = 20;
     bool osdMode        = false;
     int osdOpacity      = 215;
+    bool showDayCharts  = true;   // v2.1.0: 24h charts under each item
     // [Alerts]
     bool enableBeep         = true;
     bool enableTrayBalloons = true;
@@ -107,6 +108,7 @@ void LoadOrCreateConfig() {
         WriteIniInt(L"Display", L"WindowY",        20,  iniPath);
         WriteIniInt(L"Display", L"OsdMode",        0,   iniPath);
         WriteIniInt(L"Display", L"OsdOpacity",     215, iniPath);
+        WriteIniInt(L"Display", L"ShowDayCharts",  1,   iniPath);
 
         WriteIniInt(L"Alerts", L"EnableBeep",         1, iniPath);
         WriteIniInt(L"Alerts", L"EnableTrayBalloons", 1, iniPath);
@@ -138,6 +140,7 @@ void LoadOrCreateConfig() {
     g_cfg.osdMode        = (GetPrivateProfileIntW(L"Display", L"OsdMode", 0, iniPath.c_str()) != 0);
     int op               = GetPrivateProfileIntW(L"Display", L"OsdOpacity", 215, iniPath.c_str());
     g_cfg.osdOpacity     = std::max(80, std::min(255, op));
+    g_cfg.showDayCharts  = (GetPrivateProfileIntW(L"Display", L"ShowDayCharts", 1, iniPath.c_str()) != 0);
 
     g_cfg.enableBeep         = (GetPrivateProfileIntW(L"Alerts", L"EnableBeep",         1, iniPath.c_str()) != 0);
     g_cfg.enableTrayBalloons = (GetPrivateProfileIntW(L"Alerts", L"EnableTrayBalloons", 1, iniPath.c_str()) != 0);
@@ -239,7 +242,7 @@ DWORD WINAPI FleetDispatchThread(LPVOID lpParam) {
         uc.lpszUrlPath  = path; uc.dwUrlPathLength  = 1024;
 
         if (WinHttpCrackUrl(p->webhookUrl.c_str(), 0, 0, &uc)) {
-            HINTERNET hSess = WinHttpOpen(L"WheaSentinel/2.0.2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+            HINTERNET hSess = WinHttpOpen(L"WheaSentinel/2.1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             if (hSess) {
                 HINTERNET hConn = WinHttpConnect(hSess, host, uc.nPort, 0);
                 if (hConn) {
@@ -285,7 +288,7 @@ void DispatchFleetAlertAsync(const std::wstring& eventType, const std::wstring& 
 
     char jsonBuf[1280];
     snprintf(jsonBuf, sizeof(jsonBuf),
-        "{\"source\":\"WheaSentinel\",\"version\":\"2.0.2\",\"host\":\"%s\",\"timestamp\":\"%s\","
+        "{\"source\":\"WheaSentinel\",\"version\":\"2.1.0\",\"host\":\"%s\",\"timestamp\":\"%s\","
         "\"event_type\":\"%s\",\"severity\":\"%s\",\"hardware_id\":\"%s\",\"summary\":\"%s\","
         "\"telemetry\":{\"cpu_pkg_c\":%.1f,\"cpu_hotspot_c\":%.1f,\"gpu_c\":%.1f,\"nvme_max_c\":%.1f},"
         "\"content\":\"[WheaSentinel | %s] %s: %s\"}",
@@ -294,7 +297,7 @@ void DispatchFleetAlertAsync(const std::wstring& eventType, const std::wstring& 
 
     // Syslog PRI 10 (auth/kernel facility=1, severity=2 critical)
     char syslogBuf[1024];
-    snprintf(syslogBuf, sizeof(syslogBuf), "<10>%s %s WheaSentinel[2.0.2]: [%s] [%s] %s (CPU=%.1fC, Hot=%.1fC, GPU=%.1fC, NVMe=%.1fC)",
+    snprintf(syslogBuf, sizeof(syslogBuf), "<10>%s %s WheaSentinel[2.1.0]: [%s] [%s] %s (CPU=%.1fC, Hot=%.1fC, GPU=%.1fC, NVMe=%.1fC)",
              isoTs, hostUtf8.c_str(), sevUtf8.c_str(), typeUtf8.c_str(), sumUtf8.c_str(), cpuPkgC, cpuHotC, gpuC, nvmeC);
 
     FleetAlertPayload* payload = new FleetAlertPayload();
@@ -346,6 +349,9 @@ std::vector<CoreThermalInfo> g_cpuCores;
 int g_hotspotCoreIdx = -1;
 std::wstring g_hotspotCoreLabel = L"";
 double g_hotspotTempC = 0.0;
+// v2.1.0: Intel thermal throttling / PROCHOT currently asserted (IA32_THERM_STATUS / IA32_PACKAGE_THERM_STATUS bits 0 and 2)
+bool g_cpuThrottling = false;
+bool g_cpuThrottleSupported = false;
 
 void DetectCpuInfo() {
     int regs[4] = { 0 };
@@ -534,11 +540,19 @@ bool ReadCpuTempPawnIo(double& outPkgTemp) {
         std::wstring hotLabel;
 
         HANDLE hThread = GetCurrentThread();
+        bool throttling = false;
+        bool throttleRead = false;
+        const ULONG64 THROTTLE_BITS = (1ULL << 0) | (1ULL << 2);  // thermal status | PROCHOT# / FORCEPR# (current, not the sticky logs)
         for (auto& core : g_cpuCores) {
             DWORD_PTR prevMask = SetThreadAffinityMask(hThread, core.affinityMask);
             if (prevMask != 0) {
                 ULONG64 coreMsr = 0;
-                if (PawnIoReadIntelMsr(0x19C, coreMsr) && (coreMsr & (1ULL << 31))) {
+                bool coreOk = PawnIoReadIntelMsr(0x19C, coreMsr);
+                if (coreOk) {
+                    throttleRead = true;
+                    if (coreMsr & THROTTLE_BITS) throttling = true;
+                }
+                if (coreOk && (coreMsr & (1ULL << 31))) {
                     int delta = (int)((coreMsr >> 16) & 0x7F);
                     double tempC = (double)(g_intelTjMax - delta);
                     if (tempC > 0.0 && tempC < 130.0) {
@@ -559,7 +573,14 @@ bool ReadCpuTempPawnIo(double& outPkgTemp) {
 
         ULONG64 pkgMsr = 0;
         double pkgTemp = 0.0;
-        if (PawnIoReadIntelMsr(0x1B1, pkgMsr) && (pkgMsr & (1ULL << 31))) {
+        bool pkgOk = PawnIoReadIntelMsr(0x1B1, pkgMsr);
+        if (pkgOk) {
+            throttleRead = true;
+            if (pkgMsr & THROTTLE_BITS) throttling = true;
+        }
+        g_cpuThrottleSupported = throttleRead;
+        g_cpuThrottling = throttleRead && throttling;
+        if (pkgOk && (pkgMsr & (1ULL << 31))) {
             int delta = (int)((pkgMsr >> 16) & 0x7F);
             double t = (double)(g_intelTjMax - delta);
             if (t > 0.0 && t < 130.0) pkgTemp = t;
@@ -917,7 +938,7 @@ void PollAllStorageDrives() {
         if (hDev == INVALID_HANDLE_VALUE) continue;
 
         WheaStorageQuery tQuery = {};
-        tQuery.PropertyId = 54;
+        tQuery.PropertyId = 52;  // StorageDeviceTemperatureProperty (54 is StorageDevicePhysicalTopologyProperty)
         tQuery.QueryType  = 0;
 
         BYTE outBuf[1024] = {};
@@ -1287,7 +1308,7 @@ struct LangPack {
 };
 
 const LangPack LANG_PT = {
-    L"WheaSentinel — Telemetria, Compliance & Fleet (v2.0.2)",
+    L"WheaSentinel — Telemetria, Compliance & Fleet (v2.1.0)",
     L"MONITOR DE DESEMPENHO",
     L"Sensores: Kernel + GPU",
     L"Sensores: Parcial",
@@ -1336,7 +1357,7 @@ const LangPack LANG_PT = {
 };
 
 const LangPack LANG_EN = {
-    L"WheaSentinel — Telemetry, Compliance & Fleet (v2.0.2)",
+    L"WheaSentinel — Telemetry, Compliance & Fleet (v2.1.0)",
     L"PERFORMANCE MONITOR",
     L"Sensors: Kernel + GPU",
     L"Sensors: Partial",
@@ -1640,6 +1661,404 @@ void AppendCsvTelemetryRow(double maxNvmeCur) {
     f << row;
 }
 
+HFONT g_fontTiny = NULL;
+
+// ============================================================================
+// 24h Day Charts & Minute History (v2.1.0)
+// One bucket per minute of the current day (00:00-23:59), per monitored series.
+// Completed minutes are appended to C:\tmp\WheaSentinel_History_YYYYMMDD.csv and
+// reloaded at startup, so closing or restarting the app keeps the day's chart.
+// ============================================================================
+enum HistSlot {
+    HS_CPU_LOAD = 0, HS_RAM_PCT, HS_CPU_TEMP, HS_GPU0_LOAD, HS_GPU1_LOAD, HS_GPU_TEMP,
+    HS_NVME0, HS_NVME_LAST = HS_NVME0 + 7, HS_COUNT
+};
+const int HIST_MINUTES = 1440;
+const BYTE HIST_EV_WHEA = 0x01, HIST_EV_CRIT = 0x02, HIST_EV_THROTTLE = 0x04;
+
+struct HistMinute {
+    float sum[HS_COUNT];
+    float maxV[HS_COUNT];
+    unsigned short cnt[HS_COUNT];
+    BYTE events;
+};
+
+std::vector<HistMinute> g_hist(HIST_MINUTES);
+int g_histDay = 0;          // YYYYMMDD of the buckets in g_hist
+int g_histOpenMinute = -1;  // minute still being accumulated (not yet written to disk)
+
+const COLORREF COL_PURPLE = RGB(186, 104, 200);
+const int CHART_H    = 46;  // chart card height
+const int CHART_STEP = 52;  // card + gap between stacked items
+
+void ResetHistoryBuckets() {
+    for (auto& m : g_hist) {
+        for (int s = 0; s < HS_COUNT; ++s) { m.sum[s] = 0.0f; m.maxV[s] = 0.0f; m.cnt[s] = 0; }
+        m.events = 0;
+    }
+    g_histOpenMinute = -1;
+}
+
+int TodayYmd(SYSTEMTIME& st) {
+    GetLocalTime(&st);
+    return st.wYear * 10000 + st.wMonth * 100 + st.wDay;
+}
+
+std::wstring HistoryCsvPath(int ymd) {
+    wchar_t buf[96];
+    swprintf_s(buf, L"C:\\tmp\\WheaSentinel_History_%08d.csv", ymd);
+    return buf;
+}
+
+const char* HIST_SLOT_NAMES[HS_COUNT] = {
+    "CPU_Load_Pct", "RAM_Used_Pct", "CPU_Temp_C", "GPU0_Load_Pct", "GPU1_Load_Pct", "GPU_Temp_C",
+    "NVMe0_Temp_C", "NVMe1_Temp_C", "NVMe2_Temp_C", "NVMe3_Temp_C",
+    "NVMe4_Temp_C", "NVMe5_Temp_C", "NVMe6_Temp_C", "NVMe7_Temp_C"
+};
+
+void FlushHistoryMinute(int minute) {
+    if (minute < 0 || minute >= HIST_MINUTES || g_histDay == 0) return;
+    const HistMinute& m = g_hist[minute];
+    bool any = (m.events != 0);
+    for (int s = 0; s < HS_COUNT && !any; ++s) any = (m.cnt[s] > 0);
+    if (!any) return;
+
+    CreateDirectoryW(L"C:\\tmp", NULL);
+    std::wstring path = HistoryCsvPath(g_histDay);
+    bool needHeader = (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES);
+    std::ofstream f(WideToUtf8(path).c_str(), std::ios::app | std::ios::binary);
+    if (!f.is_open()) return;
+    if (needHeader) {
+        f << "Time";
+        for (int s = 0; s < HS_COUNT; ++s) f << "," << HIST_SLOT_NAMES[s] << "_Avg," << HIST_SLOT_NAMES[s] << "_Max";
+        f << ",Events\r\n";
+    }
+    char cell[48];
+    snprintf(cell, sizeof(cell), "%02d:%02d", minute / 60, minute % 60);
+    f << cell;
+    for (int s = 0; s < HS_COUNT; ++s) {
+        if (m.cnt[s] > 0) {
+            snprintf(cell, sizeof(cell), ",%.1f,%.1f", m.sum[s] / m.cnt[s], m.maxV[s]);
+            f << cell;
+        } else {
+            f << ",,";
+        }
+    }
+    snprintf(cell, sizeof(cell), ",%u\r\n", (unsigned)m.events);
+    f << cell;
+}
+
+// Reloads today's history file. If a minute appears twice (app restarted inside
+// the same minute) the averages are merged and the larger peak is kept.
+void LoadHistoryForDay(int ymd) {
+    ResetHistoryBuckets();
+    g_histDay = ymd;
+    std::ifstream f(WideToUtf8(HistoryCsvPath(ymd)).c_str(), std::ios::binary);
+    if (!f.is_open()) return;
+    std::string line;
+    bool header = true;
+    while (std::getline(f, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (header) { header = false; continue; }
+        if (line.size() < 5 || line[2] != ':') continue;
+        int hh = atoi(line.substr(0, 2).c_str());
+        int mm = atoi(line.substr(3, 2).c_str());
+        if (hh < 0 || hh > 23 || mm < 0 || mm > 59) continue;
+        HistMinute& m = g_hist[hh * 60 + mm];
+
+        std::vector<std::string> cols;
+        size_t start = 0;
+        while (true) {
+            size_t comma = line.find(',', start);
+            cols.push_back(line.substr(start, comma == std::string::npos ? std::string::npos : comma - start));
+            if (comma == std::string::npos) break;
+            start = comma + 1;
+        }
+        for (int s = 0; s < HS_COUNT; ++s) {
+            size_t ia = 1 + s * 2, im = ia + 1;
+            if (im >= cols.size() || cols[ia].empty()) continue;
+            float avg = (float)atof(cols[ia].c_str());
+            float mx  = cols[im].empty() ? avg : (float)atof(cols[im].c_str());
+            if (m.cnt[s] > 0) {
+                float prevAvg = m.sum[s] / m.cnt[s];
+                m.sum[s] = (prevAvg + avg) / 2.0f;
+                m.maxV[s] = std::max(m.maxV[s], mx);
+            } else {
+                m.sum[s] = avg;
+                m.maxV[s] = mx;
+            }
+            m.cnt[s] = 1;
+        }
+        size_t ie = 1 + HS_COUNT * 2;
+        if (ie < cols.size()) m.events |= (BYTE)atoi(cols[ie].c_str());
+    }
+}
+
+void InitDayHistory() {
+    SYSTEMTIME st;
+    LoadHistoryForDay(TodayYmd(st));
+}
+
+void ShutdownDayHistory() {
+    FlushHistoryMinute(g_histOpenMinute);
+    g_histOpenMinute = -1;
+}
+
+void HistAdd(HistMinute& m, int slot, double v) {
+    if (slot < 0 || slot >= HS_COUNT) return;
+    float fv = (float)v;
+    if (m.cnt[slot] == 0 || fv > m.maxV[slot]) m.maxV[slot] = fv;
+    m.sum[slot] += fv;
+    if (m.cnt[slot] < 65535) m.cnt[slot]++;
+}
+
+// Called once per poll tick, after all sensors were refreshed.
+void RecordDayHistory(BYTE newEvents) {
+    SYSTEMTIME st;
+    int ymd = TodayYmd(st);
+    if (ymd != g_histDay) {           // midnight (or clock change): close the old day
+        FlushHistoryMinute(g_histOpenMinute);
+        LoadHistoryForDay(ymd);
+    }
+    int minute = st.wHour * 60 + st.wMinute;
+    if (minute != g_histOpenMinute) {
+        FlushHistoryMinute(g_histOpenMinute);
+        g_histOpenMinute = minute;
+    }
+    HistMinute& m = g_hist[minute];
+
+    static bool cpuLoadPrimed = false;   // the first GetSystemTimes() delta is not available yet
+    if (cpuLoadPrimed) HistAdd(m, HS_CPU_LOAD, g_cpuLoad);
+    cpuLoadPrimed = true;
+    if (g_ramTotalGB > 0.0) HistAdd(m, HS_RAM_PCT, g_ramUsedGB * 100.0 / g_ramTotalGB);
+    if (g_cpuTemp.hasValue) HistAdd(m, HS_CPU_TEMP, std::max(g_cpuTemp.current, g_hotspotTempC));
+    if (!g_gpus.empty())    HistAdd(m, HS_GPU0_LOAD, g_gpus[0].loadPct);
+    if (g_gpus.size() > 1)  HistAdd(m, HS_GPU1_LOAD, g_gpus[1].loadPct);
+    if (g_gpuThermOnline && g_gpuTemp.hasValue) HistAdd(m, HS_GPU_TEMP, g_gpuTemp.current);
+    for (size_t i = 0; i < g_nvmeDrives.size() && i < 8; ++i) {
+        const auto& d = g_nvmeDrives[i];  // slot follows \\.\PhysicalDriveN, stable across restarts
+        if (d.online && d.driveIndex >= 0 && d.driveIndex < 8) HistAdd(m, HS_NVME0 + d.driveIndex, d.currentC);
+    }
+    m.events |= newEvents;
+}
+
+// ---- Rendering --------------------------------------------------------------
+bool DayChartsVisible() { return g_cfg.showDayCharts && !g_cfg.osdMode; }
+
+int DayChartCount() {
+    if (!DayChartsVisible()) return 0;
+    return 4 + (int)std::min<size_t>(g_nvmeDrives.size(), 8);
+}
+
+int DayChartsExtraHeight() { return DayChartCount() * CHART_STEP; }
+
+COLORREF BlendColor(COLORREF a, COLORREF b, double t) {
+    return RGB((int)(GetRValue(a) + (GetRValue(b) - GetRValue(a)) * t),
+               (int)(GetGValue(a) + (GetGValue(b) - GetGValue(a)) * t),
+               (int)(GetBValue(a) + (GetBValue(b) - GetBValue(a)) * t));
+}
+
+struct ChartText {
+    const wchar_t* cpuLoad;
+    const wchar_t* cpuTemp;
+    const wchar_t* gpuLoad;
+    const wchar_t* gpuTemp;
+    const wchar_t* nvmeFmt;
+    const wchar_t* peakFmtTemp;
+    const wchar_t* peakFmtPct;
+    const wchar_t* noData;
+};
+
+const ChartText CHART_PT = {
+    L"CPU % (\u00e1rea) / RAM % (linha) \u2014 hoje",
+    L"Temperatura da CPU \u2014 hoje",
+    L"Carga das GPUs \u2014 hoje",
+    L"Temperatura da GPU \u2014 hoje",
+    L"NVMe %d: %s \u2014 hoje",
+    L"pico %.0f\u00b0C",
+    L"pico %.0f%%",
+    L"sem dados ainda"
+};
+
+const ChartText CHART_EN = {
+    L"CPU % (area) / RAM % (line) \u2014 today",
+    L"CPU temperature \u2014 today",
+    L"GPU load \u2014 today",
+    L"GPU temperature \u2014 today",
+    L"NVMe %d: %s \u2014 today",
+    L"peak %.0f\u00b0C",
+    L"peak %.0f%%",
+    L"no data yet"
+};
+
+const ChartText& CT() { return (g_lang == AppLang::PT) ? CHART_PT : CHART_EN; }
+
+// Draws one 24h chart card. areaSlot is filled (per-minute average) with its
+// per-minute peak as a brighter line; lineSlot (optional) is drawn as a second line.
+void DrawDayChart(HDC hdc, int x, int y, int w, int h, const wchar_t* title,
+                  int areaSlot, int lineSlot, double lo, double hi, double threshold,
+                  COLORREF areaCol, COLORREF lineCol, bool isTemp) {
+    HBRUSH brCard = CreateSolidBrush(COL_CARD);
+    RECT rcCard = { x, y, x + w, y + h };
+    FillRect(hdc, &rcCard, brCard);
+    DeleteObject(brCard);
+
+    const int px = x + 6, pw = w - 12;
+    const int py = y + 15, ph = h - 27;        // plot area
+    const int labelY = py + ph + 1;
+    auto valToY = [&](double v) {
+        double t = (v - lo) / (hi - lo);
+        t = std::max(0.0, std::min(1.0, t));
+        return py + ph - (int)std::lround(t * ph);
+    };
+
+    // Plot background + 3h grid
+    HBRUSH brPlot = CreateSolidBrush(BlendColor(COL_CARD, COL_BG, 0.6));
+    RECT rcPlot = { px, py, px + pw, py + ph };
+    FillRect(hdc, &rcPlot, brPlot);
+    DeleteObject(brPlot);
+
+    HPEN penGrid = CreatePen(PS_SOLID, 1, COL_TRACK);
+    HPEN oldPen = (HPEN)SelectObject(hdc, penGrid);
+    for (int hr = 3; hr < 24; hr += 3) {
+        int gx = px + hr * pw / 24;
+        MoveToEx(hdc, gx, py, NULL);
+        LineTo(hdc, gx, py + ph);
+    }
+
+    // Aggregate minutes into pixel columns
+    double dayPeak = -1.0;
+    bool anyData = false;
+    std::vector<int> colAvgY(pw, -1), colMaxY(pw, -1), colLineY(pw, -1);
+    std::vector<BYTE> colEv(pw, 0);
+    for (int c = 0; c < pw; ++c) {
+        int m0 = c * HIST_MINUTES / pw;
+        int m1 = std::max(m0 + 1, (c + 1) * HIST_MINUTES / pw);
+        double aSum = 0.0, aMax = -1e9, lSum = 0.0;
+        int aN = 0, lN = 0;
+        for (int mi = m0; mi < m1 && mi < HIST_MINUTES; ++mi) {
+            const HistMinute& m = g_hist[mi];
+            colEv[c] |= m.events;
+            if (m.cnt[areaSlot] > 0) {
+                aSum += m.sum[areaSlot] / m.cnt[areaSlot];
+                aMax = std::max(aMax, (double)m.maxV[areaSlot]);
+                aN++;
+            }
+            if (lineSlot >= 0 && m.cnt[lineSlot] > 0) {
+                lSum += m.sum[lineSlot] / m.cnt[lineSlot];
+                lN++;
+            }
+        }
+        if (aN > 0) {
+            anyData = true;
+            colAvgY[c] = valToY(aSum / aN);
+            colMaxY[c] = valToY(aMax);
+            dayPeak = std::max(dayPeak, aMax);
+        }
+        if (lN > 0) colLineY[c] = valToY(lSum / lN);
+    }
+
+    // Event markers (behind the data): WHEA red, critical purple, throttling orange
+    for (int c = 0; c < pw; ++c) {
+        if (!colEv[c]) continue;
+        COLORREF ec = (colEv[c] & HIST_EV_WHEA) ? COL_RED_TXT : ((colEv[c] & HIST_EV_CRIT) ? COL_PURPLE : COL_ORANGE);
+        HPEN pe = CreatePen(PS_SOLID, 1, BlendColor(COL_CARD, ec, 0.7));
+        SelectObject(hdc, pe);
+        MoveToEx(hdc, px + c, py, NULL);
+        LineTo(hdc, px + c, py + ph);
+        SelectObject(hdc, penGrid);
+        DeleteObject(pe);
+    }
+
+    // Area (average)
+    HPEN penArea = CreatePen(PS_SOLID, 1, BlendColor(COL_CARD, areaCol, 0.45));
+    SelectObject(hdc, penArea);
+    for (int c = 0; c < pw; ++c) {
+        if (colAvgY[c] < 0) continue;
+        MoveToEx(hdc, px + c, py + ph, NULL);
+        LineTo(hdc, px + c, colAvgY[c]);
+    }
+
+    // Peak line + secondary line, broken where there is no data
+    auto drawSeries = [&](const std::vector<int>& ys, COLORREF col) {
+        HPEN pen = CreatePen(PS_SOLID, 1, col);
+        SelectObject(hdc, pen);
+        bool down = false;
+        for (int c = 0; c < pw; ++c) {
+            if (ys[c] < 0) { down = false; continue; }
+            if (!down) { MoveToEx(hdc, px + c, ys[c], NULL); down = true; }
+            LineTo(hdc, px + c + 1, ys[c]);
+        }
+        SelectObject(hdc, penGrid);
+        DeleteObject(pen);
+    };
+    drawSeries(colMaxY, areaCol);
+    if (lineSlot >= 0) drawSeries(colLineY, lineCol);
+
+    // Alert threshold (dashed)
+    if (threshold > lo && threshold < hi) {
+        HPEN penThr = CreatePen(PS_DOT, 1, COL_RED_TXT);
+        SelectObject(hdc, penThr);
+        SetBkMode(hdc, TRANSPARENT);
+        int ty = valToY(threshold);
+        MoveToEx(hdc, px, ty, NULL);
+        LineTo(hdc, px + pw, ty);
+        SelectObject(hdc, penGrid);
+        DeleteObject(penThr);
+    }
+
+    // "Now" marker
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    int nowX = px + (st.wHour * 60 + st.wMinute) * pw / HIST_MINUTES;
+    HPEN penNow = CreatePen(PS_SOLID, 1, COL_BLUE);
+    SelectObject(hdc, penNow);
+    MoveToEx(hdc, nowX, py, NULL);
+    LineTo(hdc, nowX, py + ph);
+    SelectObject(hdc, oldPen);
+    DeleteObject(penNow);
+    DeleteObject(penArea);
+    DeleteObject(penGrid);
+
+    // Labels
+    SetBkMode(hdc, TRANSPARENT);
+    SelectObject(hdc, g_fontTiny ? g_fontTiny : g_fontSmall);
+    SetTextColor(hdc, COL_DIM);
+    TextOutW(hdc, px, y + 2, title, (int)wcslen(title));
+
+    wchar_t peakBuf[48];
+    if (anyData) swprintf_s(peakBuf, isTemp ? CT().peakFmtTemp : CT().peakFmtPct, dayPeak);
+    else wcscpy_s(peakBuf, CT().noData);
+    bool peakHot = anyData && threshold > 0.0 && dayPeak >= threshold;
+    SetTextColor(hdc, peakHot ? COL_RED_TXT : COL_MUTED);
+    RECT rcPeak = { px, y + 2, px + pw, y + 14 };
+    DrawTextW(hdc, peakBuf, -1, &rcPeak, DT_RIGHT | DT_SINGLELINE);
+
+    SetTextColor(hdc, COL_DIM);
+    const wchar_t* hourLbl[5] = { L"0h", L"6h", L"12h", L"18h", L"24h" };
+    for (int i = 0; i < 5; ++i) {
+        int lx = px + i * 6 * pw / 24;
+        RECT rcL = { lx - 14, labelY, lx + 14, labelY + 11 };
+        UINT fmt = DT_SINGLELINE | DT_CENTER;
+        if (i == 0) { rcL.left = lx; fmt = DT_SINGLELINE | DT_LEFT; }
+        if (i == 4) { rcL.right = lx; rcL.left = lx - 28; fmt = DT_SINGLELINE | DT_RIGHT; }
+        DrawTextW(hdc, hourLbl[i], -1, &rcL, fmt);
+    }
+}
+
+double TempChartTop(double alertC) { return std::max(100.0, alertC + 10.0); }
+
+void PositionBottomButtons(int extra) {
+    const int by = 364 + extra;
+    if (g_btnSettings) SetWindowPos(g_btnSettings, NULL, 146, by, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (g_btnLang)     SetWindowPos(g_btnLang,     NULL, 196, by, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (g_btnExport)   SetWindowPos(g_btnExport,   NULL, 230, by, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (g_btnLog)      SetWindowPos(g_btnLog,      NULL, 306, by, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (g_btnZerar)    SetWindowPos(g_btnZerar,    NULL, 346, by, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+int g_layoutChartCount = -1;
+
 void ApplyWindowMode(HWND hwnd) {
     if (!hwnd) return;
     LONG_PTR style   = GetWindowLongPtrW(hwnd, GWL_STYLE);
@@ -1671,8 +2090,21 @@ void ApplyWindowMode(HWND hwnd) {
         if (g_btnZerar)  ShowWindow(g_btnZerar, SW_SHOW);
         if (g_btnSettings) ShowWindow(g_btnSettings, SW_SHOW);
         HWND zOrder = g_cfg.alwaysOnTop ? HWND_TOPMOST : HWND_NOTOPMOST;
-        SetWindowPos(hwnd, zOrder, g_cfg.windowX, g_cfg.windowY, 412, 436, SWP_FRAMECHANGED | SWP_NOACTIVATE);
+        int extra = DayChartsExtraHeight();
+        PositionBottomButtons(extra);
+        SetWindowPos(hwnd, zOrder, g_cfg.windowX, g_cfg.windowY, 412, 436 + extra, SWP_FRAMECHANGED | SWP_NOACTIVATE);
     }
+    g_layoutChartCount = DayChartCount();
+    InvalidateRect(hwnd, NULL, TRUE);
+}
+
+// Grows / shrinks the panel in place when the number of charts changes (e.g. a drive appears).
+void RelayoutDayChartsIfNeeded(HWND hwnd) {
+    if (!hwnd || g_cfg.osdMode || DayChartCount() == g_layoutChartCount) return;
+    g_layoutChartCount = DayChartCount();
+    int extra = DayChartsExtraHeight();
+    PositionBottomButtons(extra);
+    SetWindowPos(hwnd, NULL, 0, 0, 412, 436 + extra, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     InvalidateRect(hwnd, NULL, TRUE);
 }
 
@@ -1702,7 +2134,7 @@ void ExportComplianceHtmlReport() {
 
     std::wstring body;
     body += L"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>";
-    body += L"<title>WheaSentinel v2.0.2 — Hardware Telemetry &amp; Compliance Audit Report</title>";
+    body += L"<title>WheaSentinel v2.1.0 — Hardware Telemetry &amp; Compliance Audit Report</title>";
     body += L"<style>body{font-family:'Segoe UI',sans-serif;background:#121212;color:#eaeaea;margin:32px;line-height:1.5}"
             L"h1{color:#4fc3f7;margin-bottom:4px}h2{color:#81d4fa;border-bottom:1px solid #333;padding-bottom:6px;margin-top:26px}"
             L".meta{color:#9e9e9e;font-size:13px;margin-bottom:20px}"
@@ -1714,7 +2146,7 @@ void ExportComplianceHtmlReport() {
             L".sha{font-family:Consolas,monospace;background:#1a1a1a;padding:8px 12px;border:1px solid #333;color:#81d4fa;font-size:12px;margin-top:16px}"
             L".footer{margin-top:28px;font-size:12px;color:#888;border-top:1px solid #2e2e2e;padding-top:12px}</style></head><body>";
 
-    body += L"<h1>WheaSentinel v2.0.2 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
+    body += L"<h1>WheaSentinel v2.1.0 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
     body += L"<div class='meta'>Host: <strong>" + std::wstring(compName) + L"</strong> | Generated: <strong>" + genTs + L"</strong> | Uptime: <strong>" + comp.uptimeStr + L"</strong></div>";
 
     bool compliant = (g_novosWhea == 0 && g_novosCrit == 0);
@@ -1980,7 +2412,14 @@ void TickMonitor() {
     PollAllStorageDrives();
     UpdateCpuAndRam();
     UpdatePdhCounters();
+    int wheaBefore = g_novosWhea, critBefore = g_novosCrit;
     CheckSystemEvents(false);
+    BYTE newEvents = 0;
+    if (g_novosWhea > wheaBefore) newEvents |= HIST_EV_WHEA;
+    if (g_novosCrit > critBefore) newEvents |= HIST_EV_CRIT;
+    if (g_cpuThrottling) newEvents |= HIST_EV_THROTTLE;
+    RecordDayHistory(newEvents);
+    RelayoutDayChartsIfNeeded(g_hwndMain);
     g_lastTickTime = GetTimestamp(L"TIME");
 
     double maxNvmeCur = 0.0;
@@ -2107,17 +2546,32 @@ void PaintWindow(HWND hwnd) {
     SetTextColor(hdc, cpuCol);
     TextOutW(hdc, 165, 36, cpuBuf, (int)wcslen(cpuBuf));
 
-    wchar_t cpuThermTitle[96];
+    // v2.1.0: 24h charts are stacked under each item; 'off' pushes the rest down.
+    const bool charts = DayChartsVisible();
+    int off = 0;
+    if (charts) {
+        DrawDayChart(hdc, 12, 58 + off, W - 24, CHART_H, CT().cpuLoad, HS_CPU_LOAD, HS_RAM_PCT,
+                     0.0, 100.0, 0.0, COL_BLUE, COL_PURPLE, false);
+        off += CHART_STEP;
+    }
+
+    wchar_t cpuThermTitle[160];
     const wchar_t* baseCpuTitle = (g_cpuVendor == CpuVendor::AMD) ? L().cpuThermAmd : L().cpuThermIntel;
     if (!g_hotspotCoreLabel.empty() && g_hotspotTempC > 0.0) {
         swprintf_s(cpuThermTitle, L"%s [%s: %.0f°]", baseCpuTitle, g_hotspotCoreLabel.c_str(), g_hotspotTempC);
     } else {
         wcscpy_s(cpuThermTitle, baseCpuTitle);
     }
-    DrawThermometer(hdc, 12, 58, W - 24, 50, cpuThermTitle, g_cpuTemp, g_cfg.cpuAlertC);
+    if (g_cpuThrottling) wcscat_s(cpuThermTitle, L" | PROCHOT");
+    DrawThermometer(hdc, 12, 58 + off, W - 24, 50, cpuThermTitle, g_cpuTemp, g_cfg.cpuAlertC);
+    if (charts) {
+        DrawDayChart(hdc, 12, 116 + off, W - 24, CHART_H, CT().cpuTemp, HS_CPU_TEMP, -1,
+                     20.0, TempChartTop(g_cfg.cpuAlertC), g_cfg.cpuAlertC, COL_ORANGE, COL_ORANGE, true);
+        off += CHART_STEP;
+    }
 
     for (size_t idx = 0; idx < g_gpus.size() && idx < 2; ++idx) {
-        int yPos = (idx == 0) ? 116 : 138;
+        int yPos = ((idx == 0) ? 116 : 138) + off;
         SelectObject(hdc, g_fontReg);
         SetTextColor(hdc, COL_MUTED);
         TextOutW(hdc, 12, yPos, g_gpus[idx].name.c_str(), (int)g_gpus[idx].name.length());
@@ -2136,9 +2590,19 @@ void PaintWindow(HWND hwnd) {
     wchar_t gpuThermTitle[64];
     const wchar_t* gpuFmt = (g_gpuBackend == GpuThermBackend::NVIDIA_NVML) ? L().gpuThermNvmlFmt : L().gpuThermAdlFmt;
     swprintf_s(gpuThermTitle, gpuFmt, g_discreteGpuShortName.c_str());
-    DrawThermometer(hdc, 12, 160, W - 24, 50, gpuThermTitle, g_gpuTemp, g_cfg.gpuAlertC);
+    if (charts) {
+        DrawDayChart(hdc, 12, 160 + off, W - 24, CHART_H, CT().gpuLoad, HS_GPU0_LOAD,
+                     g_gpus.size() > 1 ? HS_GPU1_LOAD : -1, 0.0, 100.0, 0.0, COL_GREEN_TXT, COL_BLUE, false);
+        off += CHART_STEP;
+    }
+    DrawThermometer(hdc, 12, 160 + off, W - 24, 50, gpuThermTitle, g_gpuTemp, g_cfg.gpuAlertC);
+    if (charts) {
+        DrawDayChart(hdc, 12, 218 + off, W - 24, CHART_H, CT().gpuTemp, HS_GPU_TEMP, -1,
+                     20.0, TempChartTop(g_cfg.gpuAlertC), g_cfg.gpuAlertC, COL_ORANGE, COL_ORANGE, true);
+        off += CHART_STEP;
+    }
 
-    RECT rcNvme = { 12, 218, W - 12, 240 };
+    RECT rcNvme = { 12, 218 + off, W - 12, 240 + off };
     HBRUSH brNvme = CreateSolidBrush(COL_CARD);
     FillRect(hdc, &rcNvme, brNvme);
     DeleteObject(brNvme);
@@ -2162,9 +2626,19 @@ void PaintWindow(HWND hwnd) {
         wcscpy_s(nvmeBuf, L().nvmeNa);
         SetTextColor(hdc, COL_DIM);
     }
-    TextOutW(hdc, 20, 222, nvmeBuf, (int)wcslen(nvmeBuf));
+    TextOutW(hdc, 20, 222 + off, nvmeBuf, (int)wcslen(nvmeBuf));
+    if (charts) {
+        for (size_t i = 0; i < g_nvmeDrives.size() && i < 8; ++i) {
+            wchar_t nvTitle[96];
+            std::wstring model = g_nvmeDrives[i].modelName.substr(0, 22);
+            swprintf_s(nvTitle, CT().nvmeFmt, g_nvmeDrives[i].driveIndex, model.c_str());
+            DrawDayChart(hdc, 12, 248 + off, W - 24, CHART_H, nvTitle, HS_NVME0 + std::max(0, std::min(7, g_nvmeDrives[i].driveIndex)), -1,
+                         20.0, TempChartTop(g_cfg.nvmeAlertC), g_cfg.nvmeAlertC, COL_ORANGE, COL_ORANGE, true);
+            off += CHART_STEP;
+        }
+    }
 
-    RECT rcWhea = { 12, 248, W - 12, 296 };
+    RECT rcWhea = { 12, 248 + off, W - 12, 296 + off };
     HBRUSH brWhea = CreateSolidBrush(g_novosWhea > 0 ? COL_RED_BG : COL_GREEN_BG);
     FillRect(hdc, &rcWhea, brWhea);
     DeleteObject(brWhea);
@@ -2174,7 +2648,7 @@ void PaintWindow(HWND hwnd) {
     wchar_t wheaTitle[96];
     if (g_novosWhea > 0) swprintf_s(wheaTitle, L().wheaAlertFmt, g_novosWhea);
     else wcscpy_s(wheaTitle, L().wheaOkTitle);
-    TextOutW(hdc, 20, 255, wheaTitle, (int)wcslen(wheaTitle));
+    TextOutW(hdc, 20, 255 + off, wheaTitle, (int)wcslen(wheaTitle));
 
     wchar_t wheaSub[160];
     if (g_wheaState == StatusState::Event) {
@@ -2193,9 +2667,9 @@ void PaintWindow(HWND hwnd) {
     }
     SelectObject(hdc, g_fontSmall);
     SetTextColor(hdc, COL_MUTED);
-    TextOutW(hdc, 20, 274, wheaSub, (int)wcslen(wheaSub));
+    TextOutW(hdc, 20, 274 + off, wheaSub, (int)wcslen(wheaSub));
 
-    RECT rcCrit = { 12, 304, W - 12, 352 };
+    RECT rcCrit = { 12, 304 + off, W - 12, 352 + off };
     HBRUSH brCrit = CreateSolidBrush(g_novosCrit > 0 ? COL_RED_BG : COL_GREEN_BG);
     FillRect(hdc, &rcCrit, brCrit);
     DeleteObject(brCrit);
@@ -2205,7 +2679,7 @@ void PaintWindow(HWND hwnd) {
     wchar_t critTitle[96];
     if (g_novosCrit > 0) swprintf_s(critTitle, L().critAlertFmt, g_novosCrit);
     else wcscpy_s(critTitle, L().critOkTitle);
-    TextOutW(hdc, 20, 311, critTitle, (int)wcslen(critTitle));
+    TextOutW(hdc, 20, 311 + off, critTitle, (int)wcslen(critTitle));
 
     wchar_t critSub[128];
     if (g_critState == StatusState::Event) swprintf_s(critSub, L().critEventFmt, g_critTimeStr.c_str(), g_critLastRecId);
@@ -2214,7 +2688,7 @@ void PaintWindow(HWND hwnd) {
 
     SelectObject(hdc, g_fontSmall);
     SetTextColor(hdc, COL_MUTED);
-    TextOutW(hdc, 20, 330, critSub, (int)wcslen(critSub));
+    TextOutW(hdc, 20, 330 + off, critSub, (int)wcslen(critSub));
 
     if (!g_cfg.osdMode) {
         wchar_t footerBuf[80];
@@ -2318,6 +2792,7 @@ void ShowTrayContextMenu(HWND hwnd) {
 #define IDC_SET_SYSLOG      1015
 #define IDC_SET_HOST        1016
 #define IDC_SET_PORT        1017
+#define IDC_SET_CHARTS      1018
 #define IDC_SET_OPENINI     1102
 
 struct SettingsText {
@@ -2332,6 +2807,7 @@ struct SettingsText {
     const wchar_t* chkTopmost;
     const wchar_t* chkOsd;
     const wchar_t* lblOpacity;
+    const wchar_t* chkCharts;
     const wchar_t* grpAlerts;
     const wchar_t* chkBeep;
     const wchar_t* chkBalloons;
@@ -2354,7 +2830,7 @@ struct SettingsText {
 };
 
 const SettingsText SETTINGS_PT = {
-    L"Configura\u00e7\u00f5es \u2014 WheaSentinel v2.0.2",
+    L"Configura\u00e7\u00f5es \u2014 WheaSentinel v2.1.0",
     L"Limiares e Leitura [Thresholds]",
     L"Intervalo de leitura (ms, 500\u201310000)",
     L"Alerta de CPU (\u00b0C, 50\u2013115)",
@@ -2365,6 +2841,7 @@ const SettingsText SETTINGS_PT = {
     L"Sempre vis\u00edvel (sobre outras janelas)",
     L"Modo OSD transparente (click-through)",
     L"Opacidade do OSD (80\u2013255)",
+    L"Gr\u00e1ficos de 24h abaixo de cada item",
     L"Alertas Locais [Alerts]",
     L"Bipe sonoro em eventos WHEA / cr\u00edticos",
     L"Bal\u00f5es de notifica\u00e7\u00e3o na bandeja",
@@ -2387,7 +2864,7 @@ const SettingsText SETTINGS_PT = {
 };
 
 const SettingsText SETTINGS_EN = {
-    L"Settings \u2014 WheaSentinel v2.0.2",
+    L"Settings \u2014 WheaSentinel v2.1.0",
     L"Thresholds & Polling [Thresholds]",
     L"Polling interval (ms, 500\u201310000)",
     L"CPU alert (\u00b0C, 50\u2013115)",
@@ -2398,6 +2875,7 @@ const SettingsText SETTINGS_EN = {
     L"Always on top",
     L"Transparent OSD overlay (click-through)",
     L"OSD opacity (80\u2013255)",
+    L"24h charts under each item",
     L"Local Alerts [Alerts]",
     L"Beep on WHEA / critical events",
     L"System Tray notification balloons",
@@ -2487,6 +2965,7 @@ bool SaveSettingsFromModal(HWND dlg) {
     nc.alwaysOnTop    = IsChecked(dlg, IDC_SET_TOPMOST);
     nc.osdMode        = IsChecked(dlg, IDC_SET_OSD);
     nc.osdOpacity     = GetCtrlInt(dlg, IDC_SET_OPACITY, 215, 80, 255);
+    nc.showDayCharts  = IsChecked(dlg, IDC_SET_CHARTS);
     nc.enableBeep         = IsChecked(dlg, IDC_SET_BEEP);
     nc.enableTrayBalloons = IsChecked(dlg, IDC_SET_BALLOONS);
     nc.enableCsvLog   = IsChecked(dlg, IDC_SET_CSV);
@@ -2525,6 +3004,7 @@ bool SaveSettingsFromModal(HWND dlg) {
     WriteIniInt(L"Display", L"AlwaysOnTop",    nc.alwaysOnTop ? 1 : 0, ini);
     WriteIniInt(L"Display", L"OsdMode",        nc.osdMode ? 1 : 0, ini);
     WriteIniInt(L"Display", L"OsdOpacity",     nc.osdOpacity, ini);
+    WriteIniInt(L"Display", L"ShowDayCharts",  nc.showDayCharts ? 1 : 0, ini);
     WriteIniInt(L"Alerts", L"EnableBeep",         nc.enableBeep ? 1 : 0, ini);
     WriteIniInt(L"Alerts", L"EnableTrayBalloons", nc.enableTrayBalloons ? 1 : 0, ini);
     WriteIniInt(L"Telemetry", L"EnableCsvLog",   nc.enableCsvLog ? 1 : 0, ini);
@@ -2568,13 +3048,14 @@ void BuildSettingsControls(HWND dlg) {
     y += 144;
 
     // [Display]
-    AddSetCtrl(dlg, L"BUTTON", t.grpDisplay, BS_GROUPBOX, GX, y, GW, 130, -1);
+    AddSetCtrl(dlg, L"BUTTON", t.grpDisplay, BS_GROUPBOX, GX, y, GW, 154, -1);
     AddSetCtrl(dlg, L"BUTTON", t.chkStartMin, CHK, LX, y + 22, 380, 22, IDC_SET_STARTMIN);
     AddSetCtrl(dlg, L"BUTTON", t.chkTopmost,  CHK, LX, y + 46, 380, 22, IDC_SET_TOPMOST);
     AddSetCtrl(dlg, L"BUTTON", t.chkOsd,      CHK, LX, y + 70, 380, 22, IDC_SET_OSD);
     AddSetCtrl(dlg, L"STATIC", t.lblOpacity, 0, LX, y + 100, LW, 20, -1);
     AddSetCtrl(dlg, L"EDIT",   L"", NUM, EX, y + 98, EW, RH, IDC_SET_OPACITY, WS_EX_CLIENTEDGE);
-    y += 138;
+    AddSetCtrl(dlg, L"BUTTON", t.chkCharts,   CHK, LX, y + 126, 380, 22, IDC_SET_CHARTS);
+    y += 162;
 
     // [Alerts]
     AddSetCtrl(dlg, L"BUTTON", t.grpAlerts, BS_GROUPBOX, GX, y, GW, 76, -1);
@@ -2622,6 +3103,7 @@ void BuildSettingsControls(HWND dlg) {
     CheckDlgButton(dlg, IDC_SET_TOPMOST,  g_cfg.alwaysOnTop ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(dlg, IDC_SET_OSD,      g_cfg.osdMode ? BST_CHECKED : BST_UNCHECKED);
     SetCtrlInt(dlg, IDC_SET_OPACITY, g_cfg.osdOpacity);
+    CheckDlgButton(dlg, IDC_SET_CHARTS,   g_cfg.showDayCharts ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(dlg, IDC_SET_BEEP,     g_cfg.enableBeep ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(dlg, IDC_SET_BALLOONS, g_cfg.enableTrayBalloons ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(dlg, IDC_SET_CSV,      g_cfg.enableCsvLog ? BST_CHECKED : BST_UNCHECKED);
@@ -2718,7 +3200,7 @@ void ShowSettingsModal(HWND owner) {
 
     const DWORD style   = WS_POPUP | WS_CAPTION | WS_SYSMENU;
     const DWORD exStyle = WS_EX_DLGMODALFRAME | WS_EX_TOPMOST | WS_EX_CONTROLPARENT;
-    RECT rc = { 0, 0, 440, 676 };
+    RECT rc = { 0, 0, 440, 700 };
     AdjustWindowRectEx(&rc, style, FALSE, exStyle);
     int w = rc.right - rc.left, h = rc.bottom - rc.top;
 
@@ -2742,6 +3224,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             g_fontBold  = CreateFontW(15, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
             g_fontReg   = CreateFontW(15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
             g_fontSmall = CreateFontW(13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+            g_fontTiny  = CreateFontW(11, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
 
             // v2.0.2: bottom bar re-laid out to fit the Settings (Cfg / Config) button
             g_btnSettings = CreateWindowW(L"BUTTON", L().btnSettings, WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON,
@@ -2806,7 +3289,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     double maxNv = 0.0;
                     for (const auto& d : g_nvmeDrives) if (d.online && d.currentC > maxNv) maxNv = d.currentC;
                     DispatchFleetAlertAsync(L"FLEET_TEST_PING", L"INFO",
-                                            L"WheaSentinel v2.0.2 connectivity test alert",
+                                            L"WheaSentinel v2.1.0 connectivity test alert",
                                             L"TEST_OK", g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current, maxNv);
                     break;
                 }
@@ -2860,6 +3343,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             DeleteObject(g_fontBold);
             DeleteObject(g_fontReg);
             DeleteObject(g_fontSmall);
+            DeleteObject(g_fontTiny);
+            ShutdownDayHistory();
             PostQuitMessage(0);
             return 0;
     }
@@ -2872,6 +3357,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
 
     HANDLE hMutex = CreateMutexW(NULL, TRUE, L"Global\\WheaSentinelCppMutex");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+    InitDayHistory();
 
     DiscoverSystemGpus();
     InitPawnIoCpuTelemetry();

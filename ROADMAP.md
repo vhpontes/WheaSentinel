@@ -14,7 +14,7 @@
 - [x] **v2.0.2 — Settings Modal Delivered:** Shipped the native Win32 Settings modal (`SettingsWndProc`) missing from the v2.0.1 source, with validation, keyboard navigation, live **Save & Apply**, a complete installer (Start Menu / Desktop shortcuts, Programs and Features entry, `/uninstall`), and bilingual documentation fixes.
 
 ## Future Explorations
-- [ ] **v2.1.0 — Per-Core Graph & Thermal Throttling History:** Optional sparkline/history view of per-core thermal spikes and PROCHOT/thermal throttling events.
+- [x] **v2.1.0 — 24h Day Charts & Thermal Throttling Markers:** A 0h–24h chart under each monitored item (per-minute average and peak, alert threshold, WHEA / critical / PROCHOT markers) backed by a daily history CSV that survives restarts.
 - [ ] **v2.2.0 — Automated Compliance Bundle Export:** Optional ZIP/JSON evidence bundle combining the HTML compliance report, SHA-256 manifest, CSV telemetry slice, and filtered event log.
 
 ---

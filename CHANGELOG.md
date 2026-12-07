@@ -2,6 +2,19 @@
 
 All notable changes to **WheaSentinel** are documented in this file.
 
+## [v2.1.0] - 2026-12-07
+### Added
+- **24h Day Charts under each monitored item:** CPU load % / RAM %, CPU temperature (package / hotspot), GPU load (GPU 0 / GPU 1), discrete GPU temperature, and one chart per NVMe drive, from 0h to 24h of the current day. One bucket per minute keeps the average (area) and the peak (line); the alert threshold is drawn as a dashed line, WHEA (red), critical (purple) and throttling (orange) events as vertical markers, plus a 3h grid, a *now* marker, and today's peak.
+- **Daily history file:** completed minutes are appended to `C:\tmp\WheaSentinel_History_YYYYMMDD.csv` (`_Avg` / `_Max` per series, `Events` bitmask) and reloaded at startup, so the day's chart survives restarts. NVMe columns follow `\\.\PhysicalDriveN`.
+- **Intel thermal throttling / PROCHOT detection:** current bits 0 and 2 of `IA32_THERM_STATUS` (per core) and `IA32_PACKAGE_THERM_STATUS`; shown as `| PROCHOT` in the CPU thermometer title and as orange chart markers. Not available on AMD Ryzen.
+- **`[Display] ShowDayCharts`** (default `1`) and a **24h charts under each item** checkbox in the Settings modal. Charts are hidden in OSD mode and the panel resizes to fit them.
+
+### Fixed
+- **NVMe temperature never read:** `IOCTL_STORAGE_QUERY_PROPERTY` used `PropertyId = 54` (`StorageDevicePhysicalTopologyProperty`) instead of `52` (`StorageDeviceTemperatureProperty`), so drives always showed *no S.M.A.R.T. sensor*.
+
+### Changed
+- Version strings (window title, Settings modal, Compliance report, Webhook / Syslog, WinHTTP user agent, installer and manifest) bumped to `2.1.0`.
+
 ## [v2.0.2] - 2026-12-07
 ### Fixed
 - **Settings Modal now actually ships:** v2.0.1 announced the native Settings modal, but its source never reached `WheaSentinel.cpp` (the v2.0.1 commit left the file identical to v2.0.0). v2.0.2 implements `SettingsWndProc`: a dark-themed, owner-disabled modal covering every `[Thresholds]`, `[Display]`, `[Alerts]`, `[Telemetry]`, and `[Fleet]` key, with range clamping, Webhook URL / Syslog host validation, `Enter` / `Esc` / `Tab` keyboard navigation, live **Save & Apply**, and an **Open config.ini** shortcut.

@@ -14,7 +14,7 @@
 - [x] **v2.0.2 — Modal de Configurações Entregue:** Entrega do modal nativo Win32 de configurações (`SettingsWndProc`) que faltava no código da v2.0.1, com validação, navegação por teclado, **Salvar & Aplicar** em tempo real, instalador completo (atalhos no Menu Iniciar e na Área de Trabalho, registro em Programas e Recursos, `/uninstall`) e correções na documentação bilíngue.
 
 ## Explorações Futuras
-- [ ] **v2.1.0 — Histórico Gráfico por Núcleo e Eventos de Throttling:** Visualização opcional de picos térmicos por núcleo e ocorrências de PROCHOT/*thermal throttling*.
+- [x] **v2.1.0 — Gráficos de 24h e Marcas de Throttling Térmico:** Gráfico de 0h a 24h abaixo de cada item monitorado (média e pico por minuto, limiar de alerta, marcas de WHEA / crítico / PROCHOT) com histórico diário em CSV que sobrevive a reinícios.
 - [ ] **v2.2.0 — Pacote Automatizado de Evidências de Compliance:** Exportação opcional de pacote consolidado com relatório HTML, manifesto SHA-256, recorte CSV e log filtrado.
 
 ---
