@@ -49,4 +49,8 @@ Sempre que uma melhoria do `BACKLOG.md` for implementada:
    git tag -a v1.1.0 -m "Versão 1.1.0"
    git push origin main --tags
    ```
+5. **Publicar o binário no GitHub Releases** (o `.exe` não é versionado no Git):
+   ```powershell
+   gh release create v1.1.0 .\WheaSentinel.exe --title "v1.1.0" --notes-file docs/CHANGELOG.md
+   ```
 
