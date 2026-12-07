@@ -9,7 +9,7 @@
 - [x] **v1.5.0 — Full Ecosystem GPU & Report Suite:** Added NVIDIA 
 vml.dll GPU thermals, HTML diagnostic reports, and 1-click PCIe device ignore.
 - [x] **v1.6.0 & v1.7.0 — PCIe AER Diagnostics, Multi-NVMe & SHA-256 Compliance:** Added PCIe AER bitmask decoding, link width inspection, GENERIC_READ multi-drive NVMe telemetry, and SMBIOS + SHA-256 signed HTML Compliance Audit reports.
-- [x] **v1.8.0 — Continuous CSV Telemetry, Click-Through OSD & Full INI Config:** Added background CSV telemetry logging, borderless click-through OSD overlay mode, and 14 customizable parameters in config.ini with live hot-reload.
+- [x] **v1.9.0 — Continuous CSV Telemetry, Click-Through OSD & Full INI Config:** Added background CSV telemetry logging, borderless click-through OSD overlay mode, and 14 customizable parameters in config.ini with live hot-reload.
 
 ## Future Explorations
 - [ ] **v1.9.0 — Per-Core CPU Thermal & Frequency Distribution:** Optional drill-down tooltip or expanded view showing hottest physical/P-core/E-core index and boost clock telemetry.

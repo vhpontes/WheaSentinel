@@ -9,7 +9,7 @@
 - [x] **v1.5.0 — GPU NVIDIA e Relatório Diagnóstico:** Suporte térmico NVIDIA via 
 vml.dll, exportação de relatório HTML e exclusão de dispositivos PCIe em 1 clique.
 - [x] **v1.6.0 e v1.7.0 — Diagnóstico PCIe AER, Multi-NVMe e Compliance SHA-256:** Decodificação de máscaras de erro PCIe AER, inspeção de largura do link, leitura multi-drive NVMe com GENERIC_READ e relatório de Compliance com identidade SMBIOS e selo criptográfico SHA-256.
-- [x] **v1.8.0 — Gravador Contínuo CSV, OSD Transparente e Configuração Completa:** Gravação contínua de telemetria em CSV, modo de sobreposição OSD transparente (*click-through*) e 14 parâmetros personalizáveis via config.ini com recarga em tempo real.
+- [x] **v1.9.0 — Gravador Contínuo CSV, OSD Transparente e Configuração Completa:** Gravação contínua de telemetria em CSV, modo de sobreposição OSD transparente (*click-through*) e 14 parâmetros personalizáveis via config.ini com recarga em tempo real.
 
 ## Explorações Futuras
 - [ ] **v1.9.0 — Telemetria Térmica por Núcleo (P-Cores / E-Cores / CCDs):** Detalhamento opcional do núcleo mais quente e frequência de boost.
