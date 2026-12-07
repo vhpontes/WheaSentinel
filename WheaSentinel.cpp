@@ -1449,7 +1449,7 @@ void ExportComplianceHtmlReport() {
     } else {
         body += L"<table><tr><th>Timestamp</th><th>Record ID</th><th>Hardware ID</th><th>Device Name</th><th>PCIe AER / Link Diagnostics</th></tr>";
         for (const auto& ev : g_sessionWheaHistory) {
-            std::wstring diag = ev.aerSummary + (ev.linkInfo.empty() ? L"" : (L" [" + ev.linkInfo + L"]"));
+            std::wstring diag = ev.aerInfo + (ev.linkInfo.empty() ? L"" : (L" [" + ev.linkInfo + L"]"));
             body += L"<tr><td>" + ev.timestamp + L"</td><td>" + std::to_wstring(ev.recordId) + L"</td><td class='warn'>" + ev.venDev + L"</td><td>" + ev.deviceName + L"</td><td>" + diag + L"</td></tr>";
         }
         body += L"</table>";
