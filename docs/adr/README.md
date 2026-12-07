@@ -15,3 +15,4 @@ This directory documents the core architectural decisions behind **WheaSentinel*
 | [ADR-009](ADR-009-native-win32-settings-modal.md) | Native Win32 Settings Modal with Write-Then-Reload Persistence | Accepted |
 | [ADR-010](ADR-010-installer-shortcuts-and-uninstaller.md) | Native Installer Shortcuts, Programs and Features Registration, and Self-Copy Uninstaller | Accepted |
 | [ADR-011](ADR-011-24h-day-charts-and-minute-history.md) | 24h Day Charts with Per-Minute History and Throttling Markers | Accepted |
+| [ADR-012](ADR-012-expanded-chart-window.md) | Expanded Chart Window with Hover Read-Out, Zoom and Previous Days | Accepted |
