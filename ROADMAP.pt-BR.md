@@ -11,6 +11,7 @@
 - [x] **v1.8.0 — Gravador Contínuo CSV, OSD Transparente e Configuração Completa:** Gravação contínua de telemetria em CSV, modo de sobreposição OSD transparente (*click-through*) e parâmetros personalizáveis via `config.ini` com recarga em tempo real.
 - [x] **v1.9.0 — Telemetria por Núcleo e Topologia Híbrida:** Mapeamento de núcleos físicos, classificação de P-Cores/E-Cores (`CPUID 0x1A`), rastreamento de *Hotspot* por núcleo/CCD e instalador bilíngue com escapes Unicode seguros.
 - [x] **v2.0.0 e v2.0.1 — Telemetria de Frotas e Modal Nativo de Configurações:** Encaminhamento assíncrono via Webhook JSON (`winhttp.dll`) e UDP Syslog (`ws2_32.dll`) e modal gráfico nativo de configurações com **Salvar & Aplicar** imediato.
+- [x] **v2.0.2 — Modal de Configurações Entregue:** Entrega do modal nativo Win32 de configurações (`SettingsWndProc`) que faltava no código da v2.0.1, com validação, navegação por teclado, **Salvar & Aplicar** em tempo real, instalador completo (atalhos no Menu Iniciar e na Área de Trabalho, registro em Programas e Recursos, `/uninstall`) e correções na documentação bilíngue.
 
 ## Explorações Futuras
 - [ ] **v2.1.0 — Histórico Gráfico por Núcleo e Eventos de Throttling:** Visualização opcional de picos térmicos por núcleo e ocorrências de PROCHOT/*thermal throttling*.

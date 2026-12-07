@@ -12,3 +12,5 @@ This directory documents the core architectural decisions behind **WheaSentinel*
 | [ADR-006](ADR-006-clickthrough-osd-csv-and-ini-configuration.md) | Click-Through OSD Overlay, Continuous CSV Logging, and Hot-Reloadable INI Config | Accepted |
 | [ADR-007](ADR-007-per-core-hybrid-telemetry-and-bilingual-setup.md) | Per-Core Hybrid CPU Thermal Telemetry and Unicode-Safe Bilingual Setup | Accepted |
 | [ADR-008](ADR-008-fleet-webhook-and-syslog-forwarding.md) | Asynchronous Fleet Alert Forwarding via JSON Webhook and UDP Syslog | Accepted |
+| [ADR-009](ADR-009-native-win32-settings-modal.md) | Native Win32 Settings Modal with Write-Then-Reload Persistence | Accepted |
+| [ADR-010](ADR-010-installer-shortcuts-and-uninstaller.md) | Native Installer Shortcuts, Programs and Features Registration, and Self-Copy Uninstaller | Accepted |

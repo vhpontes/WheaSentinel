@@ -1,29 +1,44 @@
 # WheaSentinel
 
-**Monitor Universal Autônomo de Telemetria de Hardware, Auditor de Compliance PCIe AER, Modal de Configurações e OSD para Windows (C++17 / Win32)**
+**Universal Autonomous Hardware Telemetry, PCIe AER Compliance Auditor, Settings Modal & OSD Monitor for Windows (C++17 / Win32)**
 
-[![Release](https://img.shields.io/github/v/release/vhpontes/WheaSentinel?color=4fc3f7&label=Vers%C3%A3o)](https://github.com/vhpontes/WheaSentinel/releases/latest)
-[![Plataforma](https://img.shields.io/badge/Plataforma-Windows%2010%2F11%20(x64)-0078d7)](#requisitos-e-instalação)
-[![Compliance](https://img.shields.io/badge/Auditoria-SHA--256%20%2B%20SMBIOS-66bb6a)](#principais-recursos-v201)
+[![Release](https://img.shields.io/github/v/release/vhpontes/WheaSentinel?color=4fc3f7&label=Release)](https://github.com/vhpontes/WheaSentinel/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20(x64)-0078d7)](#requirements--installation)
+[![Compliance](https://img.shields.io/badge/Audit-SHA--256%20%2B%20SMBIOS-66bb6a)](#key-features-v202)
 
-Read this documentation in **[English (README.md)](README.md)** | **[Guia de Continuidade para Agentes de IA (AI_HANDOFF.md)](AI_HANDOFF.md)**.
+Read this documentation in **[Português do Brasil (README.pt-BR.md)](README.pt-BR.md)** | **[AI Agent Handoff Guide (AI_HANDOFF.md)](AI_HANDOFF.md)**.
 
 ---
 
-## Visão Geral
-O **WheaSentinel** é um monitor nativo Win32 leve e autônomo desenvolvido em C++17 para telemetria térmica, diagnóstico de barramento PCIe e auditoria de conformidade de hardware em tempo real. Ele consulta sensores de CPU (pacote e por núcleo híbrido/CCD), GPU e SSDs NVMe diretamente via interfaces de kernel e APIs nativas do Windows, auditando simultaneamente o Log de Eventos para falhas **WHEA-Logger Event ID 17** (erros PCIe AER) e eventos críticos (`Kernel-Power` / `BugCheck`).
+## Overview
+**WheaSentinel** is a lightweight, zero-HTTP, native Win32 hardware telemetry monitor, PCIe bus auditor, and compliance reporting tool engineered in C++17. It polls CPU (package and per-core/hybrid/CCD), GPU, and multi-drive NVMe S.M.A.R.T. sensors directly via signed kernel drivers and native Windows APIs while auditing Windows Event Logs in real time for **WHEA-Logger Event ID 17** (PCIe AER errors) and critical failures (`Kernel-Power` / `BugCheck`).
 
-## Principais Recursos (v2.0.1)
-- **Modal Nativo de Configurações e `config.ini`:** Visualize e altere limiares térmicos, intervalo de leitura, exibição/OSD, alertas, gravação CSV e encaminhamento para frotas diretamente em um modal nativo (`Config` ou menu do System Tray) com **Salvar & Aplicar** imediato e sincronização com `config.ini`.
-- **Telemetria Térmica por Núcleo e *Hotspot* (Intel MSR + AMD Ryzen SMU):** Detecta o fabricante via `__cpuid`, mapeia os núcleos físicos via `GetLogicalProcessorInformationEx`, classifica núcleos híbridos Intel via `CPUID` leaf `0x1A` (`P-Core` / `E-Core`), lê o MSR `0x19C` por núcleo e sensores CCD AMD Ryzen (`RyzenSMU.bin`) via **PawnIO**, destacando o **núcleo mais quente (*Hotspot*)** em tempo real.
-- **Cobertura Térmica de GPUs (AMD ADL + NVIDIA NVML):** Enumera adaptadores via **DXGI**, mede carga 3D via **PDH** e consulta temperaturas nativas de placas **AMD Radeon** (`atiadlxx.dll`) e **NVIDIA GeForce/RTX** (`nvml.dll`).
-- **Temperatura S.M.A.R.T. Multi-Drive NVMe:** Consulta unidades físicas (`\\.\PhysicalDrive0..7`) via `GENERIC_READ` + `IOCTL_STORAGE_QUERY_PROPERTY` (`StorageDeviceTemperatureProperty`) sem drivers extras.
-- **Resolvedor PCIe e Diagnóstico AER (WHEA ID 17):** Resolve nomes de dispositivos `VEN_XXXX&DEV_YYYY` em `HKLM\SYSTEM\CurrentControlSet\Enum\PCI`, decodifica máscaras de erro AER, verifica a largura do link e filtra `VEN_1002&DEV_AAE0` e `C:\tmp\whea_ignore.txt`.
-- **Relatórios HTML de Compliance com Selo SHA-256 (`Audit`):** Exporta relatórios completos (`C:\tmp\WheaSentinel_Compliance_YYYYMMDD_HHMMSS.html`) com dados SMBIOS, versão do Windows, UEFI Secure Boot, política térmica, distribuição por núcleo, histórico AER e selo **SHA-256** via Windows CNG (`bcrypt.dll`).
-- **Modo OSD *Click-Through*, Gravador CSV e Alertas para Frotas:** Alterna o modo OSD transparente sem bordas (`WS_EX_LAYERED | WS_EX_TRANSPARENT`), grava telemetria contínua em CSV (`C:\tmp\WheaSentinel_Telemetry_YYYYMMDD.csv`) e envia alertas assíncronos via Webhook JSON (`winhttp.dll`) e UDP Syslog (`ws2_32.dll`).
-- **Interface e Instalador Bilíngues (`PT-BR` / `EN`):** Alternância instantânea de idioma na UI salva no Registro e instalador (`WheaSentinel_Setup_v2.0.1.exe`) com detecção automática de idioma e escapes Unicode seguros.
+## Key Features (v2.0.2)
+- **Native Win32 Settings Modal & `config.ini`:** View and modify thresholds, polling intervals, display/OSD options, alerts, CSV logging, and fleet alerting directly inside a native dark-themed modal (`Cfg` button or System Tray **Settings (Modal)**) with input validation, instant **Save & Apply**, and `config.ini` persistence.
+- **Per-Core & Hybrid CPU Thermal Telemetry (Intel MSR + AMD Ryzen SMU):** Auto-detects CPU vendor via `__cpuid`, maps physical cores via `GetLogicalProcessorInformationEx`, classifies Intel hybrid cores via `CPUID` leaf `0x1A` (`P-Core` / `E-Core`), polls per-core MSR `0x19C` and AMD Ryzen CCDs (`RyzenSMU.bin`) via signed **PawnIO**, and tracks the real-time **Hotspot Core**.
+- **Full Discrete GPU Thermal Coverage (AMD ADL + NVIDIA NVML):** Enumerates adapters via **DXGI**, tracks 3D utilization via **PDH**, and reads native temperatures from **AMD Radeon** (`atiadlxx.dll`) and **NVIDIA GeForce/RTX** (`nvml.dll`).
+- **Multi-Drive NVMe S.M.A.R.T. Storage Thermals:** Queries physical drives (`\\.\PhysicalDrive0..7`) using `GENERIC_READ` + `IOCTL_STORAGE_QUERY_PROPERTY` (`StorageDeviceTemperatureProperty`) with zero third-party storage drivers.
+- **PCIe Device Resolver & AER Diagnostics (WHEA ID 17):** Resolves `VEN_XXXX&DEV_YYYY` names from `HKLM\SYSTEM\CurrentControlSet\Enum\PCI`, decodes PCIe AER error bitmasks, checks link width, and filters `VEN_1002&DEV_AAE0` plus `C:\tmp\whea_ignore.txt`.
+- **SHA-256 Compliance Audit Reports (`Audit`):** Exports self-contained HTML compliance reports (`C:\tmp\WheaSentinel_Compliance_YYYYMMDD_HHMMSS.html`) with SMBIOS firmware details, OS build, UEFI Secure Boot status, thermal policy table, per-core breakdown, WHEA/AER history, and a Windows CNG (`bcrypt.dll`) **SHA-256** integrity seal.
+- **Click-Through OSD, Continuous CSV Recorder & Fleet Alerting:** Toggle borderless click-through OSD mode (`WS_EX_LAYERED | WS_EX_TRANSPARENT`), background CSV telemetry logging (`C:\tmp\WheaSentinel_Telemetry_YYYYMMDD.csv`), and asynchronous JSON Webhook (`winhttp.dll`) + UDP Syslog (`ws2_32.dll`) alert forwarding.
+- **Bilingual UI & Bilingual Setup (`EN` / `PT-BR`):** Instant UI language toggle persisted in Registry and locale-aware setup (`WheaSentinel_Setup_v2.0.2.exe`) with Unicode-safe strings.
 
-## Configuração (`config.ini`)
+## Settings Modal
+Open it with the **`Cfg`** button on the panel (**`Config`** in PT-BR) or with **Settings (Modal)** in the System Tray menu (the tray entry also works in click-through OSD mode). The main panel is disabled while the modal is open.
+
+| Group | Fields | Allowed range |
+| :--- | :--- | :--- |
+| `[Thresholds]` | Polling interval, CPU / GPU / NVMe alert | 500–10000 ms; 50–115 °C; 50–115 °C; 45–95 °C |
+| `[Display]` | Start minimized, Always on top, Click-through OSD, OSD opacity | opacity 80–255 |
+| `[Alerts]` | Beep on WHEA / critical events, Tray balloons | — |
+| `[Telemetry]` | Continuous CSV log, CSV interval | 1–3600 s |
+| `[Fleet]` | Webhook on/off + URL, Syslog on/off + host + port | URL must start with `http://` or `https://`; port 1–65535 |
+
+- **Save & Apply** (or `Enter`) validates the form, writes every key to the active `config.ini`, reloads it, and applies it live: polling timer, always-on-top / OSD mode, CSV recorder, and fleet forwarding. Out-of-range numbers are clamped to the limits above.
+- **Cancel** (or `Esc`) discards changes; **Open config.ini** opens the raw file in Notepad. The footer shows which file is in use (`config.ini` next to the executable, otherwise `C:\tmp\whea_config.ini`).
+- `StartMinimized` takes effect on the next launch. `WindowX` / `WindowY` are not edited in the modal; the current panel position is preserved.
+
+## Configuration (`config.ini`)
 ```ini
 [Thresholds]
 PollIntervalMs=2000
@@ -55,20 +70,27 @@ SyslogHost=127.0.0.1
 SyslogPort=514
 ```
 
-## Requisitos e Instalação
-1. **Recomendado (Instalador Bilíngue Autônomo):** Baixe o **`WheaSentinel_Setup_v2.0.1.exe`** na página de [Releases](https://github.com/vhpontes/WheaSentinel/releases/latest) e execute como Administrador.
-2. **Execução Portátil:** Extraia `WheaSentinel.exe`, `PawnIOLib.dll`, `IntelMSR.bin` e `RyzenSMU.bin` na mesma pasta e execute o `WheaSentinel.exe` como Administrador.
+## Requirements & Installation
+1. **Recommended (Standalone Bilingual Setup):** Download **`WheaSentinel_Setup_v2.0.2.exe`** from the [Latest Release](https://github.com/vhpontes/WheaSentinel/releases/latest) and run as Administrator. It installs to `C:\Program Files\WheaSentinel`, registers the elevated `WheaSentinel_AutoStart` logon task, creates **Start Menu** (`WheaSentinel` folder with app + uninstall links) and **Desktop** shortcuts, and registers WheaSentinel in **Programs and Features** / **Apps & features**. Flags: `/pt`, `/en`, `/quiet`.
+   - **Uninstall:** use **Apps & features**, the Start Menu link **Uninstall WheaSentinel**, or run `"C:\Program Files\WheaSentinel\uninstall.exe" /uninstall` (add `/quiet` for silent removal). The PawnIO driver and the reports/logs in `C:\tmp` are kept.
+2. **Portable Execution:** Extract `WheaSentinel.exe`, `PawnIOLib.dll`, `IntelMSR.bin`, and `RyzenSMU.bin` into the same directory and run `WheaSentinel.exe` elevated.
 
-## Compilação a partir do Código-Fonte (MinGW-w64)
+## Build from Source (MinGW-w64)
 ```powershell
-g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp -o WheaSentinel.exe -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 -static-libgcc -static-libstdc++
+windres WheaSentinel.rc -O coff -o WheaSentinel.res
+g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp WheaSentinel.res -o WheaSentinel.exe -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 -static-libgcc -static-libstdc++
+```
+```powershell
+# Installer (needs WheaSentinel.exe, PawnIOLib.dll, IntelMSR.bin, RyzenSMU.bin in the folder)
+windres installer.rc -O coff -o installer.res
+g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode installer.cpp installer.res -o WheaSentinel_Setup_v2.0.2.exe -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static-libgcc -static-libstdc++
 ```
 
-## Documentação e Arquitetura
-- **[Guia de Continuidade para Agentes de IA](AI_HANDOFF.md)**
-- **[Roadmap (Português)](ROADMAP.pt-BR.md)** | **[Roadmap (English)](ROADMAP.md)**
-- **[Histórico de Versões (CHANGELOG)](CHANGELOG.md)**
-- **[Registros de Decisão Arquitetural (ADRs - PT-BR)](docs/pt-BR/adr/README.md)** | **[Architecture Decision Records (ADRs - EN)](docs/adr/README.md)**
+## Documentation & Architecture
+- **[AI Agent Handoff Guide](AI_HANDOFF.md)**
+- **[Roadmap (English)](ROADMAP.md)** | **[Roadmap (Português)](ROADMAP.pt-BR.md)**
+- **[Changelog](CHANGELOG.md)**
+- **[Architecture Decision Records (ADRs - EN)](docs/adr/README.md)** | **[Registros de Decisão Arquitetural (ADRs - PT-BR)](docs/pt-BR/adr/README.md)**
 
 ---
-*Desenvolvido por Victor Hugo Manata Pontes — M-Labs (Powered by MANATA) em colaboração com Gemini.*
+*Developed by Victor Hugo Manata Pontes — M-Labs (Powered by MANATA) in collaboration with Gemini.*

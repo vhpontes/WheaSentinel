@@ -5,10 +5,12 @@ Este diretório documenta as principais decisões de arquitetura do **WheaSentin
 | ADR | Título | Status |
 | :--- | :--- | :--- |
 | [ADR-001](ADR-001-telemetria-autonoma-kernel-gpu.md) | Telemetria Autônoma de Kernel e GPU sem Servidores HTTP Externos | Aceito |
-| [ADR-002](ADR-002-deteccao-universal-cpu-gpu.md) | Detecção Universal de Arquitetura de CPU (__cpuid) e Descoberta Dinâmica de GPUs | Aceito |
+| [ADR-002](ADR-002-deteccao-universal-cpu-gpu.md) | Detecção Universal de Arquitetura de CPU (`__cpuid`) e Descoberta Dinâmica de GPUs | Aceito |
 | [ADR-003](ADR-003-resolucao-pcie-registro-e-system-tray.md) | Resolução Automática de Hardware PCIe via Registro e UX de Bandeja do Sistema | Aceito |
 | [ADR-004](ADR-004-telemetria-nvme-ioctl-e-instalador-nativo.md) | Telemetria NVMe Nativa via Storage IOCTL e Instalador Autoextraível em C++17 | Aceito |
 | [ADR-005](ADR-005-diagnostico-pcie-aer-e-compliance-sha256.md) | Decodificação PCIe AER e Relatórios de Compliance Assinados com SHA-256 | Aceito |
 | [ADR-006](ADR-006-osd-clickthrough-csv-e-configuracao-ini.md) | Modo OSD Transparente (Click-Through), Gravador CSV e Configuração INI Dinâmica | Aceito |
-
-| [ADR-008](ADR-008-encaminhamento-fleet-webhook-e-syslog.md) | Encaminhamento Assincrono de Alertas para Frotas via Webhook JSON e UDP Syslog (e Modal v2.0.1) | Aceito |
+| [ADR-007](ADR-007-telemetria-por-nucleo-e-instalador-bilingue.md) | Telemetria Térmica por Núcleo Híbrido e Instalador Bilíngue Seguro | Aceito |
+| [ADR-008](ADR-008-encaminhamento-fleet-webhook-e-syslog.md) | Encaminhamento Assíncrono de Alertas para Frotas via Webhook JSON e UDP Syslog | Aceito |
+| [ADR-009](ADR-009-modal-nativo-de-configuracoes.md) | Modal Nativo Win32 de Configurações com Persistência "Gravar e Recarregar" | Aceito |
+| [ADR-010](ADR-010-atalhos-e-desinstalador-do-instalador.md) | Atalhos Nativos, Registro em Programas e Recursos e Desinstalador por Autocópia | Aceito |
