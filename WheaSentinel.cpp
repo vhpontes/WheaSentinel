@@ -141,9 +141,18 @@ void SaveWindowPositionToConfig(HWND hwnd) {
 }
 
 // ============================================================================
-// Universal CPU Telemetry via PawnIO (Intel MSR + AMD Ryzen SMU)
+// Universal CPU & Per-Core Topology / Thermal Telemetry (v1.9.0)
 // ============================================================================
 enum class CpuVendor { Unknown, Intel, AMD };
+
+struct CoreThermalInfo {
+    int coreIndex = 0;          // 0-based physical core index
+    DWORD_PTR affinityMask = 0; // First logical processor mask of this core
+    std::wstring coreType;      // L"P-Core", L"E-Core", L"Core", or L"CCD"
+    double currentC = 0.0;
+    double maxC = 0.0;
+    bool online = false;
+};
 
 typedef HRESULT (STDAPICALLTYPE *PFN_pawnio_open)(PHANDLE handle);
 typedef HRESULT (STDAPICALLTYPE *PFN_pawnio_load)(HANDLE handle, const UCHAR* blob, SIZE_T size);
@@ -161,6 +170,11 @@ bool g_pawnIoReady = false;
 int g_intelTjMax = 100;
 SIZE_T g_msrArgCount = 1;
 std::wstring g_cpuBrandStr = L"Unknown CPU";
+
+std::vector<CoreThermalInfo> g_cpuCores;
+int g_hotspotCoreIdx = -1;
+std::wstring g_hotspotCoreLabel = L"";
+double g_hotspotTempC = 0.0;
 
 void DetectCpuInfo() {
     int regs[4] = { 0 };
@@ -183,6 +197,57 @@ void DetectCpuInfo() {
         size_t first = b.find_first_not_of(' ');
         if (first != std::string::npos) b = b.substr(first);
         g_cpuBrandStr = std::wstring(b.begin(), b.end());
+    }
+}
+
+std::wstring ClassifyIntelCoreHybridType(DWORD_PTR mask) {
+    HANDLE hThread = GetCurrentThread();
+    DWORD_PTR prevMask = SetThreadAffinityMask(hThread, mask);
+    if (prevMask == 0) return L"Core";
+
+    int maxLeaf[4] = { 0 };
+    __cpuid(maxLeaf, 0);
+    std::wstring label = L"Core";
+    if (maxLeaf[0] >= 0x1A) {
+        int hybridRegs[4] = { 0 };
+        __cpuidex(hybridRegs, 0x1A, 0);
+        unsigned int coreType = ((unsigned int)hybridRegs[0] >> 24) & 0xFF;
+        if (coreType == 0x40) label = L"P-Core";
+        else if (coreType == 0x20) label = L"E-Core";
+    }
+    SetThreadAffinityMask(hThread, prevMask);
+    return label;
+}
+
+void DiscoverCpuCoreTopology() {
+    g_cpuCores.clear();
+    DWORD len = 0;
+    GetLogicalProcessorInformationEx(RelationProcessorCore, NULL, &len);
+    if (len == 0) return;
+
+    std::vector<BYTE> buf(len);
+    if (!GetLogicalProcessorInformationEx(RelationProcessorCore, reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buf.data()), &len)) {
+        return;
+    }
+
+    int idx = 0;
+    BYTE* ptr = buf.data();
+    BYTE* end = buf.data() + len;
+    while (ptr < end) {
+        auto info = reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(ptr);
+        if (info->Relationship == RelationProcessorCore && info->Processor.GroupCount > 0) {
+            KAFFINITY groupMask = info->Processor.GroupMask[0].Mask;
+            // Pick lowest set bit in groupMask as representative logical thread for this physical core
+            DWORD_PTR firstThreadMask = groupMask & (~groupMask + 1);
+            if (firstThreadMask != 0) {
+                CoreThermalInfo c;
+                c.coreIndex = idx++;
+                c.affinityMask = firstThreadMask;
+                c.coreType = (g_cpuVendor == CpuVendor::Intel) ? ClassifyIntelCoreHybridType(firstThreadMask) : L"Core";
+                g_cpuCores.push_back(c);
+            }
+        }
+        ptr += info->Size;
     }
 }
 
@@ -235,6 +300,7 @@ bool LoadPawnModuleFile(const std::wstring& fileName) {
 
 bool InitPawnIoCpuTelemetry() {
     DetectCpuInfo();
+    DiscoverCpuCoreTopology();
     if (g_cpuVendor == CpuVendor::Unknown) return false;
 
     g_hPawnDll = LoadLibraryW(L"PawnIOLib.dll");
@@ -288,21 +354,92 @@ bool InitPawnIoCpuTelemetry() {
     return false;
 }
 
-bool ReadCpuTempPawnIo(double& outTemp) {
+bool ReadCpuTempPawnIo(double& outPkgTemp) {
     if (!g_pawnIoReady) return false;
+
     if (g_cpuVendor == CpuVendor::Intel) {
-        ULONG64 thermMsr = 0;
-        if (PawnIoReadIntelMsr(0x19C, thermMsr) && (thermMsr & (1ULL << 31))) {
-            int delta = (int)((thermMsr >> 16) & 0x7F);
-            double tempC = (double)(g_intelTjMax - delta);
-            if (tempC > 0.0 && tempC < 130.0) { outTemp = tempC; return true; }
+        bool anyCoreOk = false;
+        double maxCoreT = -999.0;
+        int hotIdx = -1;
+        std::wstring hotLabel;
+
+        HANDLE hThread = GetCurrentThread();
+        for (auto& core : g_cpuCores) {
+            DWORD_PTR prevMask = SetThreadAffinityMask(hThread, core.affinityMask);
+            if (prevMask != 0) {
+                ULONG64 coreMsr = 0;
+                if (PawnIoReadIntelMsr(0x19C, coreMsr) && (coreMsr & (1ULL << 31))) {
+                    int delta = (int)((coreMsr >> 16) & 0x7F);
+                    double tempC = (double)(g_intelTjMax - delta);
+                    if (tempC > 0.0 && tempC < 130.0) {
+                        core.currentC = tempC;
+                        if (tempC > core.maxC) core.maxC = tempC;
+                        core.online = true;
+                        anyCoreOk = true;
+                        if (tempC > maxCoreT) {
+                            maxCoreT = tempC;
+                            hotIdx = core.coreIndex;
+                            hotLabel = core.coreType + L" #" + std::to_wstring(core.coreIndex);
+                        }
+                    }
+                }
+                SetThreadAffinityMask(hThread, prevMask);
+            }
+        }
+
+        // Also read IA32_PACKAGE_THERM_STATUS (0x1B1) if supported, else use hotspot core temp
+        ULONG64 pkgMsr = 0;
+        double pkgTemp = 0.0;
+        if (PawnIoReadIntelMsr(0x1B1, pkgMsr) && (pkgMsr & (1ULL << 31))) {
+            int delta = (int)((pkgMsr >> 16) & 0x7F);
+            double t = (double)(g_intelTjMax - delta);
+            if (t > 0.0 && t < 130.0) pkgTemp = t;
+        }
+        if (pkgTemp <= 0.0 && anyCoreOk) pkgTemp = maxCoreT;
+
+        if (anyCoreOk) {
+            g_hotspotCoreIdx = hotIdx;
+            g_hotspotCoreLabel = hotLabel;
+            g_hotspotTempC = maxCoreT;
+        }
+        if (pkgTemp > 0.0) {
+            outPkgTemp = pkgTemp;
+            return true;
         }
     } else if (g_cpuVendor == CpuVendor::AMD) {
         ULONG rawTemp = 0;
         if (PawnIoReadAmdSmuReg(0x00059800, rawTemp) && rawTemp != 0 && rawTemp != 0xFFFFFFFF) {
-            double tempC = ((rawTemp >> 21) & 0x7FF) * 0.125;
-            if (rawTemp & (1U << 19)) tempC -= 49.0;
-            if (tempC > 0.0 && tempC < 130.0) { outTemp = tempC; return true; }
+            double tctlC = ((rawTemp >> 21) & 0x7FF) * 0.125;
+            if (rawTemp & (1U << 19)) tctlC -= 49.0;
+            if (tctlC > 0.0 && tctlC < 130.0) {
+                // Probe CCD1 (0x00059954) & CCD2 (0x00059958) thermal sensors
+                const ULONG ccdAddrs[2] = { 0x00059954, 0x00059958 };
+                double maxCcd = tctlC;
+                int hotCcd = 0;
+                for (int c = 0; c < 2; ++c) {
+                    ULONG ccdRaw = 0;
+                    if (PawnIoReadAmdSmuReg(ccdAddrs[c], ccdRaw) && (ccdRaw & (1U << 11))) {
+                        double ccdTemp = (ccdRaw & 0x7FF) * 0.125 - 49.0;
+                        if (ccdTemp > 0.0 && ccdTemp < 130.0) {
+                            if ((size_t)c < g_cpuCores.size()) {
+                                g_cpuCores[c].coreType = L"CCD";
+                                g_cpuCores[c].currentC = ccdTemp;
+                                if (ccdTemp > g_cpuCores[c].maxC) g_cpuCores[c].maxC = ccdTemp;
+                                g_cpuCores[c].online = true;
+                            }
+                            if (ccdTemp > maxCcd) {
+                                maxCcd = ccdTemp;
+                                hotCcd = c;
+                            }
+                        }
+                    }
+                }
+                g_hotspotCoreIdx = hotCcd;
+                g_hotspotCoreLabel = L"CCD #" + std::to_wstring(hotCcd);
+                g_hotspotTempC = maxCcd;
+                outPkgTemp = tctlC;
+                return true;
+            }
         }
     }
     return false;
@@ -975,12 +1112,12 @@ struct LangPack {
 };
 
 const LangPack LANG_PT = {
-    L"WheaSentinel — Monitor Universal & Compliance (v1.8.0)",
+    L"WheaSentinel — Telemetria por Núcleo & Compliance (v1.9.0)",
     L"MONITOR DE DESEMPENHO",
     L"Sensores: Kernel + GPU",
     L"Sensores: Parcial",
-    L"Termômetro CPU (Intel MSR)",
-    L"Termômetro CPU (AMD SMU)",
+    L"CPU Intel MSR",
+    L"CPU AMD SMU",
     L"Termômetro %s (ADL)",
     L"Termômetro %s (NVML)",
     L"Mín: %.0f°  |  Méd: %.1f°  |  Máx: %.0f°",
@@ -1021,12 +1158,12 @@ const LangPack LANG_PT = {
 };
 
 const LangPack LANG_EN = {
-    L"WheaSentinel — Universal Hardware & Compliance (v1.8.0)",
+    L"WheaSentinel — Per-Core Telemetry & Compliance (v1.9.0)",
     L"PERFORMANCE MONITOR",
     L"Sensors: Kernel + GPU",
     L"Sensors: Partial",
-    L"CPU Thermometer (Intel MSR)",
-    L"CPU Thermometer (AMD SMU)",
+    L"CPU Intel MSR",
+    L"CPU AMD SMU",
     L"%s Thermometer (ADL)",
     L"%s Thermometer (NVML)",
     L"Min: %.0f°  |  Avg: %.1f°  |  Max: %.0f°",
@@ -1213,7 +1350,12 @@ void UpdateSystemTray(bool alertState, const wchar_t* balloonTitle = NULL, const
 
     wchar_t tip[128];
     if (g_cpuTemp.hasValue && g_gpuTemp.hasValue) {
-        swprintf_s(tip, L"WheaSentinel | CPU: %.0f°C | GPU: %.0f°C | WHEA: %d", g_cpuTemp.current, g_gpuTemp.current, g_novosWhea);
+        if (!g_hotspotCoreLabel.empty()) {
+            swprintf_s(tip, L"WheaSentinel | CPU: %.0f°C (%s: %.0f°C) | GPU: %.0f°C | WHEA: %d",
+                       g_cpuTemp.current, g_hotspotCoreLabel.c_str(), g_hotspotTempC, g_gpuTemp.current, g_novosWhea);
+        } else {
+            swprintf_s(tip, L"WheaSentinel | CPU: %.0f°C | GPU: %.0f°C | WHEA: %d", g_cpuTemp.current, g_gpuTemp.current, g_novosWhea);
+        }
     } else if (g_cpuTemp.hasValue) {
         swprintf_s(tip, L"WheaSentinel | CPU: %.0f°C | WHEA: %d", g_cpuTemp.current, g_novosWhea);
     } else {
@@ -1308,18 +1450,20 @@ void AppendCsvTelemetryRow(double maxNvmeCur) {
     if (!f.is_open()) return;
 
     if (needHeader) {
-        f << "Timestamp,CPU_Load_Pct,CPU_Temp_C,GPU0_Load_Pct,GPU1_Load_Pct,Discrete_GPU_Temp_C,NVMe_Max_Temp_C,RAM_Used_GB,WHEA_Errors,Critical_Errors\r\n";
+        f << "Timestamp,CPU_Load_Pct,CPU_Pkg_Temp_C,CPU_Hotspot_Core,CPU_Hotspot_Temp_C,GPU0_Load_Pct,GPU1_Load_Pct,Discrete_GPU_Temp_C,NVMe_Max_Temp_C,RAM_Used_GB,WHEA_Errors,Critical_Errors\r\n";
     }
 
     int gpu0Load = (!g_gpus.empty()) ? g_gpus[0].loadPct : 0;
     int gpu1Load = (g_gpus.size() > 1) ? g_gpus[1].loadPct : 0;
     double cpuT = g_cpuTemp.hasValue ? g_cpuTemp.current : 0.0;
     double gpuT = g_gpuTemp.hasValue ? g_gpuTemp.current : 0.0;
+    std::string hotCoreUtf8 = !g_hotspotCoreLabel.empty() ? WideToUtf8(g_hotspotCoreLabel) : "N/A";
 
-    char row[256];
-    snprintf(row, sizeof(row), "%s,%d,%.1f,%d,%d,%.1f,%.1f,%.2f,%d,%d\r\n",
+    char row[320];
+    snprintf(row, sizeof(row), "%s,%d,%.1f,%s,%.1f,%d,%d,%.1f,%.1f,%.2f,%d,%d\r\n",
              WideToUtf8(GetTimestamp(L"FULL")).c_str(),
-             g_cpuLoad, cpuT, gpu0Load, gpu1Load, gpuT, maxNvmeCur, g_ramUsedGB, g_novosWhea, g_novosCrit);
+             g_cpuLoad, cpuT, hotCoreUtf8.c_str(), g_hotspotTempC,
+             gpu0Load, gpu1Load, gpuT, maxNvmeCur, g_ramUsedGB, g_novosWhea, g_novosCrit);
     f << row;
 }
 
@@ -1383,7 +1527,7 @@ void ExportComplianceHtmlReport() {
 
     std::wstring body;
     body += L"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>";
-    body += L"<title>WheaSentinel v1.8.0 — Hardware Telemetry &amp; Compliance Audit Report</title>";
+    body += L"<title>WheaSentinel v1.9.0 — Hardware Telemetry &amp; Compliance Audit Report</title>";
     body += L"<style>body{font-family:'Segoe UI',sans-serif;background:#121212;color:#eaeaea;margin:32px;line-height:1.5}"
             L"h1{color:#4fc3f7;margin-bottom:4px}h2{color:#81d4fa;border-bottom:1px solid #333;padding-bottom:6px;margin-top:26px}"
             L".meta{color:#9e9e9e;font-size:13px;margin-bottom:20px}"
@@ -1395,7 +1539,7 @@ void ExportComplianceHtmlReport() {
             L".sha{font-family:Consolas,monospace;background:#1a1a1a;padding:8px 12px;border:1px solid #333;color:#81d4fa;font-size:12px;margin-top:16px}"
             L".footer{margin-top:28px;font-size:12px;color:#888;border-top:1px solid #2e2e2e;padding-top:12px}</style></head><body>";
 
-    body += L"<h1>WheaSentinel v1.8.0 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
+    body += L"<h1>WheaSentinel v1.9.0 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
     body += L"<div class='meta'>Host: <strong>" + std::wstring(compName) + L"</strong> | Generated: <strong>" + genTs + L"</strong> | Uptime: <strong>" + comp.uptimeStr + L"</strong></div>";
 
     bool compliant = (g_novosWhea == 0 && g_novosCrit == 0);
@@ -1406,7 +1550,7 @@ void ExportComplianceHtmlReport() {
     body += L"<tr><td>Operating System</td><td>" + comp.osBuild + L"</td></tr>";
     body += L"<tr><td>Motherboard / Firmware</td><td>" + comp.boardVendor + L" " + comp.boardProduct + L" (BIOS " + comp.biosVersion + L")</td></tr>";
     body += L"<tr><td>UEFI Secure Boot</td><td>" + comp.secureBootStatus + L"</td></tr>";
-    body += L"<tr><td>Processor (CPU)</td><td>" + g_cpuBrandStr + L"</td></tr>";
+    body += L"<tr><td>Processor (CPU)</td><td>" + g_cpuBrandStr + L" (" + std::to_wstring(g_cpuCores.size()) + L" Physical Cores)</td></tr>";
     wchar_t ramBuf[64];
     swprintf_s(ramBuf, L"%.1f GB Total (%.1f GB Used)", g_ramTotalGB, g_ramUsedGB);
     body += L"<tr><td>Physical Memory (RAM)</td><td>" + std::wstring(ramBuf) + L"</td></tr>";
@@ -1443,7 +1587,23 @@ void ExportComplianceHtmlReport() {
     }
     body += L"</table>";
 
-    body += L"<h2>3. PCIe Bus &amp; AER Audit Log (WHEA-Logger Event ID 17)</h2>";
+    // Section 3: Per-Core CPU Thermal Distribution
+    bool anyCoreOnline = false;
+    for (const auto& c : g_cpuCores) if (c.online) anyCoreOnline = true;
+    if (anyCoreOnline) {
+        body += L"<h2>3. Per-Core CPU Thermal Distribution (P-Cores / E-Cores / CCDs)</h2><table><tr><th>Core</th><th>Architecture Class</th><th>Current Temp</th><th>Session Peak</th><th>Policy</th></tr>";
+        for (const auto& c : g_cpuCores) {
+            if (!c.online) continue;
+            wchar_t row[280];
+            bool exceeded = (c.maxC >= g_cfg.cpuAlertC);
+            swprintf_s(row, L"<tr><td>Core #%d</td><td>%s</td><td>%.1f &deg;C</td><td class='%s'>%.1f &deg;C</td><td>&lt; %.0f &deg;C</td></tr>",
+                       c.coreIndex, c.coreType.c_str(), c.currentC, exceeded ? L"warn" : L"ok", c.maxC, g_cfg.cpuAlertC);
+            body += row;
+        }
+        body += L"</table>";
+    }
+
+    body += L"<h2>4. PCIe Bus &amp; AER Audit Log (WHEA-Logger Event ID 17)</h2>";
     if (g_sessionWheaHistory.empty()) {
         body += L"<p class='ok'>0 unignored PCIe bus errors recorded during this session.</p>";
     } else {
@@ -1647,7 +1807,7 @@ void TickMonitor() {
 
     AppendCsvTelemetryRow(maxNvmeCur);
 
-    bool isOverheating = (g_cpuTemp.hasValue && g_cpuTemp.current >= g_cfg.cpuAlertC) ||
+    bool isOverheating = (g_cpuTemp.hasValue && std::max(g_cpuTemp.current, g_hotspotTempC) >= g_cfg.cpuAlertC) ||
                          (g_gpuTemp.hasValue && g_gpuTemp.current >= g_cfg.gpuAlertC) ||
                          (maxNvmeCur >= g_cfg.nvmeAlertC);
     bool isAlert = (g_novosWhea > 0) || (g_novosCrit > 0) || isOverheating;
@@ -1655,7 +1815,7 @@ void TickMonitor() {
     if (isOverheating && !g_thermalBalloonSent) {
         g_thermalBalloonSent = true;
         wchar_t msg[128];
-        swprintf_s(msg, L"CPU: %.0f°C | GPU: %.0f°C | NVMe: %.0f°C", g_cpuTemp.current, g_gpuTemp.current, maxNvmeCur);
+        swprintf_s(msg, L"CPU: %.0f°C (Hotspot %.0f°C) | GPU: %.0f°C", g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current);
         UpdateSystemTray(true, L().trayBalloonTempTitle, msg, NIIF_WARNING);
     } else {
         if (!isOverheating) g_thermalBalloonSent = false;
@@ -1681,7 +1841,7 @@ void DrawThermometer(HDC hdc, int x, int y, int w, int h, const wchar_t* title, 
     else wcscpy_s(statsBuf, L().statsEmpty);
 
     SetTextColor(hdc, COL_MUTED);
-    RECT rcStats = { x + 150, y + 5, x + w - 8, y + 20 };
+    RECT rcStats = { x + 170, y + 5, x + w - 8, y + 20 };
     DrawTextW(hdc, statsBuf, -1, &rcStats, DT_RIGHT | DT_SINGLELINE);
 
     int barX = x + 8, barY = y + 23, barW = w - 16, barH = 8;
@@ -1757,13 +1917,20 @@ void PaintWindow(HWND hwnd) {
 
     SelectObject(hdc, g_fontBold);
     COLORREF cpuCol = COL_TEXT;
-    if (g_cpuTemp.hasValue && g_cpuTemp.current >= g_cfg.cpuAlertC) cpuCol = COL_RED_TXT;
-    else if (g_cpuTemp.hasValue && g_cpuTemp.current >= (g_cfg.cpuAlertC - 10.0)) cpuCol = COL_ORANGE;
+    if (g_cpuTemp.hasValue && std::max(g_cpuTemp.current, g_hotspotTempC) >= g_cfg.cpuAlertC) cpuCol = COL_RED_TXT;
+    else if (g_cpuTemp.hasValue && std::max(g_cpuTemp.current, g_hotspotTempC) >= (g_cfg.cpuAlertC - 10.0)) cpuCol = COL_ORANGE;
     SetTextColor(hdc, cpuCol);
     TextOutW(hdc, 165, 36, cpuBuf, (int)wcslen(cpuBuf));
 
-    const wchar_t* cpuTitle = (g_cpuVendor == CpuVendor::AMD) ? L().cpuThermAmd : L().cpuThermIntel;
-    DrawThermometer(hdc, 12, 58, W - 24, 50, cpuTitle, g_cpuTemp, g_cfg.cpuAlertC);
+    // Dynamic CPU Title with Per-Core Hotspot indicator
+    wchar_t cpuThermTitle[96];
+    const wchar_t* baseCpuTitle = (g_cpuVendor == CpuVendor::AMD) ? L().cpuThermAmd : L().cpuThermIntel;
+    if (!g_hotspotCoreLabel.empty() && g_hotspotTempC > 0.0) {
+        swprintf_s(cpuThermTitle, L"%s [%s: %.0f°]", baseCpuTitle, g_hotspotCoreLabel.c_str(), g_hotspotTempC);
+    } else {
+        wcscpy_s(cpuThermTitle, baseCpuTitle);
+    }
+    DrawThermometer(hdc, 12, 58, W - 24, 50, cpuThermTitle, g_cpuTemp, g_cfg.cpuAlertC);
 
     for (size_t idx = 0; idx < g_gpus.size() && idx < 2; ++idx) {
         int yPos = (idx == 0) ? 116 : 138;
@@ -1891,6 +2058,7 @@ void ClearAllAlerts(HWND hwnd) {
     g_novosCrit = 0;
     g_cpuTemp.Reset();
     g_gpuTemp.Reset();
+    for (auto& c : g_cpuCores) c.maxC = c.currentC;
     for (auto& d : g_nvmeDrives) d.maxC = d.currentC;
     g_thermalBalloonSent = false;
     CheckSystemEvents(true);
