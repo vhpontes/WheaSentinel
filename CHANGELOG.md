@@ -2,6 +2,17 @@
 
 All notable changes to **WheaSentinel** are documented in this file.
 
+## [v2.2.0] - 2026-12-07
+### Added
+- **Expanded chart window:** click any 24h chart on the panel (hand cursor) to open that series in a large, resizable window with value and time axes, the alert threshold, and the day's average and peak.
+- **Hover read-out:** a crosshair shows the minute's time, average, peak, second series (RAM % / GPU 1) and any WHEA, critical or throttling event.
+- **Zoom and pan:** mouse wheel zooms the time axis around the cursor (24h down to 30 minutes, with adaptive time labels), drag pans, double-click returns to the whole day, `Esc` closes.
+- **Previous days:** `◀` / `▶` / **Today** buttons and the arrow keys load earlier days from `C:\tmp\WheaSentinel_History_YYYYMMDD.csv`.
+- The window is owned by the panel but not modal, so telemetry keeps running; today's view refreshes on every poll.
+
+### Changed
+- Version strings bumped to `2.2.0`.
+
 ## [v2.1.0] - 2026-12-07
 ### Added
 - **24h Day Charts under each monitored item:** CPU load % / RAM %, CPU temperature (package / hotspot), GPU load (GPU 0 / GPU 1), discrete GPU temperature, and one chart per NVMe drive, from 0h to 24h of the current day. One bucket per minute keeps the average (area) and the peak (line); the alert threshold is drawn as a dashed line, WHEA (red), critical (purple) and throttling (orange) events as vertical markers, plus a 3h grid, a *now* marker, and today's peak.

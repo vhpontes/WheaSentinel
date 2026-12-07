@@ -7,6 +7,7 @@
 #define WIN32_LEAN_AND_MEAN
 
 #include <windows.h>
+#include <windowsx.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <winhttp.h>
@@ -242,7 +243,7 @@ DWORD WINAPI FleetDispatchThread(LPVOID lpParam) {
         uc.lpszUrlPath  = path; uc.dwUrlPathLength  = 1024;
 
         if (WinHttpCrackUrl(p->webhookUrl.c_str(), 0, 0, &uc)) {
-            HINTERNET hSess = WinHttpOpen(L"WheaSentinel/2.1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+            HINTERNET hSess = WinHttpOpen(L"WheaSentinel/2.2.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             if (hSess) {
                 HINTERNET hConn = WinHttpConnect(hSess, host, uc.nPort, 0);
                 if (hConn) {
@@ -288,7 +289,7 @@ void DispatchFleetAlertAsync(const std::wstring& eventType, const std::wstring& 
 
     char jsonBuf[1280];
     snprintf(jsonBuf, sizeof(jsonBuf),
-        "{\"source\":\"WheaSentinel\",\"version\":\"2.1.0\",\"host\":\"%s\",\"timestamp\":\"%s\","
+        "{\"source\":\"WheaSentinel\",\"version\":\"2.2.0\",\"host\":\"%s\",\"timestamp\":\"%s\","
         "\"event_type\":\"%s\",\"severity\":\"%s\",\"hardware_id\":\"%s\",\"summary\":\"%s\","
         "\"telemetry\":{\"cpu_pkg_c\":%.1f,\"cpu_hotspot_c\":%.1f,\"gpu_c\":%.1f,\"nvme_max_c\":%.1f},"
         "\"content\":\"[WheaSentinel | %s] %s: %s\"}",
@@ -297,7 +298,7 @@ void DispatchFleetAlertAsync(const std::wstring& eventType, const std::wstring& 
 
     // Syslog PRI 10 (auth/kernel facility=1, severity=2 critical)
     char syslogBuf[1024];
-    snprintf(syslogBuf, sizeof(syslogBuf), "<10>%s %s WheaSentinel[2.1.0]: [%s] [%s] %s (CPU=%.1fC, Hot=%.1fC, GPU=%.1fC, NVMe=%.1fC)",
+    snprintf(syslogBuf, sizeof(syslogBuf), "<10>%s %s WheaSentinel[2.2.0]: [%s] [%s] %s (CPU=%.1fC, Hot=%.1fC, GPU=%.1fC, NVMe=%.1fC)",
              isoTs, hostUtf8.c_str(), sevUtf8.c_str(), typeUtf8.c_str(), sumUtf8.c_str(), cpuPkgC, cpuHotC, gpuC, nvmeC);
 
     FleetAlertPayload* payload = new FleetAlertPayload();
@@ -1308,7 +1309,7 @@ struct LangPack {
 };
 
 const LangPack LANG_PT = {
-    L"WheaSentinel — Telemetria, Compliance & Fleet (v2.1.0)",
+    L"WheaSentinel — Telemetria, Compliance & Fleet (v2.2.0)",
     L"MONITOR DE DESEMPENHO",
     L"Sensores: Kernel + GPU",
     L"Sensores: Parcial",
@@ -1357,7 +1358,7 @@ const LangPack LANG_PT = {
 };
 
 const LangPack LANG_EN = {
-    L"WheaSentinel — Telemetry, Compliance & Fleet (v2.1.0)",
+    L"WheaSentinel — Telemetry, Compliance & Fleet (v2.2.0)",
     L"PERFORMANCE MONITOR",
     L"Sensors: Kernel + GPU",
     L"Sensors: Partial",
@@ -1748,13 +1749,19 @@ void FlushHistoryMinute(int minute) {
     f << cell;
 }
 
-// Reloads today's history file. If a minute appears twice (app restarted inside
-// the same minute) the averages are merged and the larger peak is kept.
-void LoadHistoryForDay(int ymd) {
-    ResetHistoryBuckets();
-    g_histDay = ymd;
+void ClearHistoryBuckets(std::vector<HistMinute>& v) {
+    v.assign(HIST_MINUTES, HistMinute());
+    for (auto& m : v) {
+        for (int s = 0; s < HS_COUNT; ++s) { m.sum[s] = 0.0f; m.maxV[s] = 0.0f; m.cnt[s] = 0; }
+        m.events = 0;
+    }
+}
+
+// Reads a day's history file into 'out'. If a minute appears twice (app restarted
+// inside the same minute) the averages are merged and the larger peak is kept.
+bool ParseHistoryFile(int ymd, std::vector<HistMinute>& out) {
     std::ifstream f(WideToUtf8(HistoryCsvPath(ymd)).c_str(), std::ios::binary);
-    if (!f.is_open()) return;
+    if (!f.is_open()) return false;
     std::string line;
     bool header = true;
     while (std::getline(f, line)) {
@@ -1764,7 +1771,7 @@ void LoadHistoryForDay(int ymd) {
         int hh = atoi(line.substr(0, 2).c_str());
         int mm = atoi(line.substr(3, 2).c_str());
         if (hh < 0 || hh > 23 || mm < 0 || mm > 59) continue;
-        HistMinute& m = g_hist[hh * 60 + mm];
+        HistMinute& m = out[hh * 60 + mm];
 
         std::vector<std::string> cols;
         size_t start = 0;
@@ -1792,6 +1799,13 @@ void LoadHistoryForDay(int ymd) {
         size_t ie = 1 + HS_COUNT * 2;
         if (ie < cols.size()) m.events |= (BYTE)atoi(cols[ie].c_str());
     }
+    return true;
+}
+
+void LoadHistoryForDay(int ymd) {
+    ResetHistoryBuckets();
+    g_histDay = ymd;
+    ParseHistoryFile(ymd, g_hist);
 }
 
 void InitDayHistory() {
@@ -1893,11 +1907,15 @@ const ChartText CHART_EN = {
 
 const ChartText& CT() { return (g_lang == AppLang::PT) ? CHART_PT : CHART_EN; }
 
+void RegisterChartHit(int x, int y, int w, int h, const wchar_t* title, int areaSlot, int lineSlot,
+                      double lo, double hi, double threshold, COLORREF areaCol, COLORREF lineCol, bool isTemp);
+
 // Draws one 24h chart card. areaSlot is filled (per-minute average) with its
 // per-minute peak as a brighter line; lineSlot (optional) is drawn as a second line.
 void DrawDayChart(HDC hdc, int x, int y, int w, int h, const wchar_t* title,
                   int areaSlot, int lineSlot, double lo, double hi, double threshold,
                   COLORREF areaCol, COLORREF lineCol, bool isTemp) {
+    RegisterChartHit(x, y, w, h, title, areaSlot, lineSlot, lo, hi, threshold, areaCol, lineCol, isTemp);  // click to expand
     HBRUSH brCard = CreateSolidBrush(COL_CARD);
     RECT rcCard = { x, y, x + w, y + h };
     FillRect(hdc, &rcCard, brCard);
@@ -2048,6 +2066,573 @@ void DrawDayChart(HDC hdc, int x, int y, int w, int h, const wchar_t* title,
 
 double TempChartTop(double alertC) { return std::max(100.0, alertC + 10.0); }
 
+// ============================================================================
+// Expanded Chart Window (v2.2.0)
+// Clicking a 24h chart opens a larger, resizable window for that series with
+// value / time axes, hover read-out, mouse-wheel zoom, drag-to-pan and
+// navigation to previous days (read from the history CSV files).
+// ============================================================================
+struct ChartSpec {
+    std::wstring title;
+    int areaSlot = 0;
+    int lineSlot = -1;
+    double lo = 0.0, hi = 100.0, threshold = 0.0;
+    COLORREF areaCol = 0, lineCol = 0;
+    bool isTemp = false;
+};
+
+struct ChartHit {
+    RECT rc;
+    ChartSpec spec;
+};
+
+std::vector<ChartHit> g_chartHits;      // rebuilt on every PaintWindow()
+HWND g_hwndChart = NULL;
+HWND g_btnChartPrev = NULL, g_btnChartNext = NULL, g_btnChartToday = NULL;
+ChartSpec g_detailSpec;
+int g_detailDay = 0;                    // YYYYMMDD shown in the window
+std::vector<HistMinute> g_detailPast(HIST_MINUTES);  // buckets of a past day
+bool g_detailPastHasFile = false;
+double g_viewStart = 0.0, g_viewEnd = (double)HIST_MINUTES;
+int g_hoverX = -1, g_hoverY = -1;
+bool g_chartDragging = false;
+int g_dragLastX = 0;
+
+#define ID_CHART_PREV  401
+#define ID_CHART_NEXT  402
+#define ID_CHART_TODAY 403
+const double CHART_MIN_SPAN = 30.0;
+
+struct ChartDetailText {
+    const wchar_t* winTitle;
+    const wchar_t* today;
+    const wchar_t* hint;
+    const wchar_t* noFile;
+    const wchar_t* noDataMin;
+    const wchar_t* avg;
+    const wchar_t* peak;
+    const wchar_t* dayStatsFmt;   // average, peak
+    const wchar_t* evWhea;
+    const wchar_t* evCrit;
+    const wchar_t* evThrottle;
+    const wchar_t* threshold;
+};
+
+const ChartDetailText CHARTDET_PT = {
+    L"Gr\u00e1fico \u2014 WheaSentinel",
+    L"Hoje",
+    L"Roda do mouse: zoom  \u00b7  Arrastar: mover  \u00b7  Duplo clique: dia inteiro  \u00b7  Esc: fechar",
+    L"Sem hist\u00f3rico para este dia",
+    L"sem dados neste minuto",
+    L"m\u00e9dia",
+    L"pico",
+    L"M\u00e9dia do dia %s  |  Pico do dia %s",
+    L"WHEA PCIe (ID 17)",
+    L"Evento cr\u00edtico",
+    L"Throttling / PROCHOT",
+    L"limiar"
+};
+
+const ChartDetailText CHARTDET_EN = {
+    L"Chart \u2014 WheaSentinel",
+    L"Today",
+    L"Mouse wheel: zoom  \u00b7  Drag: pan  \u00b7  Double-click: whole day  \u00b7  Esc: close",
+    L"No history for this day",
+    L"no data in this minute",
+    L"avg",
+    L"peak",
+    L"Day average %s  |  Day peak %s",
+    L"WHEA PCIe (ID 17)",
+    L"Critical event",
+    L"Throttling / PROCHOT",
+    L"threshold"
+};
+
+const ChartDetailText& CDT() { return (g_lang == AppLang::PT) ? CHARTDET_PT : CHARTDET_EN; }
+
+void RegisterChartHit(int x, int y, int w, int h, const wchar_t* title, int areaSlot, int lineSlot,
+                      double lo, double hi, double threshold, COLORREF areaCol, COLORREF lineCol, bool isTemp) {
+    ChartHit hit;
+    hit.rc = { x, y, x + w, y + h };
+    std::wstring t = title;
+    size_t cut = t.find(L" \u2014 ");          // drop the " - today" suffix
+    if (cut != std::wstring::npos) t = t.substr(0, cut);
+    hit.spec.title = t;
+    hit.spec.areaSlot = areaSlot;
+    hit.spec.lineSlot = lineSlot;
+    hit.spec.lo = lo; hit.spec.hi = hi; hit.spec.threshold = threshold;
+    hit.spec.areaCol = areaCol; hit.spec.lineCol = lineCol;
+    hit.spec.isTemp = isTemp;
+    g_chartHits.push_back(hit);
+}
+
+const ChartHit* FindChartHit(int x, int y) {
+    POINT pt = { x, y };
+    for (const auto& h : g_chartHits) if (PtInRect(&h.rc, pt)) return &h;
+    return nullptr;
+}
+
+int ShiftYmd(int ymd, int days) {
+    SYSTEMTIME st = {};
+    st.wYear = (WORD)(ymd / 10000); st.wMonth = (WORD)((ymd / 100) % 100); st.wDay = (WORD)(ymd % 100);
+    FILETIME ft;
+    if (!SystemTimeToFileTime(&st, &ft)) return ymd;
+    ULARGE_INTEGER u; u.LowPart = ft.dwLowDateTime; u.HighPart = ft.dwHighDateTime;
+    u.QuadPart += (LONGLONG)days * 24LL * 3600LL * 10000000LL;
+    ft.dwLowDateTime = u.LowPart; ft.dwHighDateTime = u.HighPart;
+    if (!FileTimeToSystemTime(&ft, &st)) return ymd;
+    return st.wYear * 10000 + st.wMonth * 100 + st.wDay;
+}
+
+bool DetailIsToday() { return g_detailDay == g_histDay; }
+const std::vector<HistMinute>& DetailData() { return DetailIsToday() ? g_hist : g_detailPast; }
+
+void UpdateChartWindowTitle() {
+    if (!g_hwndChart) return;
+    wchar_t buf[256];
+    swprintf_s(buf, L"%s  \u2014  %04d-%02d-%02d  \u2014  WheaSentinel", g_detailSpec.title.c_str(),
+               g_detailDay / 10000, (g_detailDay / 100) % 100, g_detailDay % 100);
+    SetWindowTextW(g_hwndChart, buf);
+    if (g_btnChartNext)  EnableWindow(g_btnChartNext, !DetailIsToday());
+    if (g_btnChartToday) EnableWindow(g_btnChartToday, !DetailIsToday());
+}
+
+void SetDetailDay(int ymd) {
+    SYSTEMTIME st;
+    int today = TodayYmd(st);
+    if (ymd > today) ymd = today;
+    g_detailDay = ymd;
+    if (!DetailIsToday()) {
+        ClearHistoryBuckets(g_detailPast);
+        g_detailPastHasFile = ParseHistoryFile(ymd, g_detailPast);
+    }
+    UpdateChartWindowTitle();
+    if (g_hwndChart) InvalidateRect(g_hwndChart, NULL, FALSE);
+}
+
+void ClampChartView() {
+    double span = g_viewEnd - g_viewStart;
+    span = std::max(CHART_MIN_SPAN, std::min((double)HIST_MINUTES, span));
+    if (g_viewStart < 0.0) g_viewStart = 0.0;
+    if (g_viewStart + span > HIST_MINUTES) g_viewStart = HIST_MINUTES - span;
+    g_viewEnd = g_viewStart + span;
+}
+
+// Plot rectangle inside the chart window client area.
+RECT ChartPlotRect(HWND hwnd) {
+    RECT rc;
+    GetClientRect(hwnd, &rc);
+    RECT p = { rc.left + 58, rc.top + 66, rc.right - 18, rc.bottom - 46 };
+    if (p.right < p.left + 50) p.right = p.left + 50;
+    if (p.bottom < p.top + 40) p.bottom = p.top + 40;
+    return p;
+}
+
+std::wstring FormatChartValue(double v, bool isTemp) {
+    wchar_t b[32];
+    if (isTemp) swprintf_s(b, L"%.1f \u00b0C", v);
+    else swprintf_s(b, L"%.0f%%", v);
+    return b;
+}
+
+std::wstring MinuteLabel(int m) {
+    wchar_t b[8];
+    m = std::max(0, std::min(HIST_MINUTES, m));
+    swprintf_s(b, L"%02d:%02d", m / 60, m % 60);
+    return b;
+}
+
+void PaintChartWindow(HWND hwnd) {
+    PAINTSTRUCT ps;
+    HDC hdcWin = BeginPaint(hwnd, &ps);
+    RECT rcClient;
+    GetClientRect(hwnd, &rcClient);
+    int W = rcClient.right, H = rcClient.bottom;
+    HDC hdc = CreateCompatibleDC(hdcWin);
+    HBITMAP hbm = CreateCompatibleBitmap(hdcWin, std::max(1, W), std::max(1, H));
+    HBITMAP oldBm = (HBITMAP)SelectObject(hdc, hbm);
+    HBRUSH brBg = CreateSolidBrush(COL_BG);
+    FillRect(hdc, &rcClient, brBg);
+    DeleteObject(brBg);
+    SetBkMode(hdc, TRANSPARENT);
+
+    const ChartSpec& sp = g_detailSpec;
+    const std::vector<HistMinute>& data = DetailData();
+    const ChartDetailText& t = CDT();
+    RECT pr = ChartPlotRect(hwnd);
+    const int px = pr.left, py = pr.top, pw = pr.right - pr.left, ph = pr.bottom - pr.top;
+    const double span = g_viewEnd - g_viewStart;
+    auto valToY = [&](double v) {
+        double k = (v - sp.lo) / (sp.hi - sp.lo);
+        k = std::max(0.0, std::min(1.0, k));
+        return py + ph - (int)std::lround(k * ph);
+    };
+    auto minToX = [&](double m) { return px + (int)std::lround((m - g_viewStart) * pw / span); };
+
+    // Title + day statistics
+    SelectObject(hdc, g_fontBold);
+    SetTextColor(hdc, COL_BLUE);
+    TextOutW(hdc, 14, 10, sp.title.c_str(), (int)sp.title.size());
+
+    double daySum = 0.0, dayPeak = -1e9;
+    int dayN = 0;
+    for (const auto& m : data) {
+        if (m.cnt[sp.areaSlot] == 0) continue;
+        daySum += m.sum[sp.areaSlot] / m.cnt[sp.areaSlot];
+        dayPeak = std::max(dayPeak, (double)m.maxV[sp.areaSlot]);
+        dayN++;
+    }
+    SelectObject(hdc, g_fontSmall);
+    SetTextColor(hdc, COL_MUTED);
+    wchar_t stats[160];
+    if (dayN > 0) {
+        swprintf_s(stats, t.dayStatsFmt, FormatChartValue(daySum / dayN, sp.isTemp).c_str(),
+                   FormatChartValue(dayPeak, sp.isTemp).c_str());
+    } else {
+        wcscpy_s(stats, (!DetailIsToday() && !g_detailPastHasFile) ? t.noFile : CT().noData);
+    }
+    TextOutW(hdc, 14, 32, stats, (int)wcslen(stats));
+
+    // Plot background
+    HBRUSH brPlot = CreateSolidBrush(BlendColor(COL_CARD, COL_BG, 0.4));
+    FillRect(hdc, &pr, brPlot);
+    DeleteObject(brPlot);
+
+    // Horizontal grid + value labels
+    HPEN penGrid = CreatePen(PS_SOLID, 1, COL_TRACK);
+    HPEN oldPen = (HPEN)SelectObject(hdc, penGrid);
+    SelectObject(hdc, g_fontSmall);
+    SetTextColor(hdc, COL_DIM);
+    for (int i = 0; i <= 5; ++i) {
+        double v = sp.lo + (sp.hi - sp.lo) * i / 5.0;
+        int gy = valToY(v);
+        MoveToEx(hdc, px, gy, NULL);
+        LineTo(hdc, px + pw, gy);
+        wchar_t lb[16];
+        if (sp.isTemp) swprintf_s(lb, L"%.0f\u00b0", v); else swprintf_s(lb, L"%.0f%%", v);
+        RECT rl = { 0, gy - 8, px - 6, gy + 8 };
+        DrawTextW(hdc, lb, -1, &rl, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
+    }
+
+    // Vertical grid + time labels (step adapts to the zoom level)
+    const int steps[] = { 5, 10, 15, 30, 60, 120, 180, 240 };
+    int step = 240;
+    for (int s : steps) { if (span / s <= std::max(4, pw / 70)) { step = s; break; } }
+    int firstTick = ((int)std::ceil(g_viewStart / step)) * step;
+    for (int m = firstTick; m <= (int)g_viewEnd; m += step) {
+        int gx = minToX(m);
+        MoveToEx(hdc, gx, py, NULL);
+        LineTo(hdc, gx, py + ph);
+        std::wstring lb = (m >= HIST_MINUTES) ? L"24:00" : MinuteLabel(m);
+        RECT rl = { gx - 24, py + ph + 4, gx + 24, py + ph + 20 };
+        DrawTextW(hdc, lb.c_str(), -1, &rl, DT_CENTER | DT_SINGLELINE);
+    }
+
+    // Aggregate minutes into pixel columns for the visible range
+    std::vector<int> avgY(pw, -1), maxY(pw, -1), lineY(pw, -1);
+    std::vector<BYTE> ev(pw, 0);
+    for (int c = 0; c < pw; ++c) {
+        int m0 = (int)std::floor(g_viewStart + c * span / pw);
+        int m1 = std::max(m0 + 1, (int)std::floor(g_viewStart + (c + 1) * span / pw));
+        double aS = 0.0, aM = -1e9, lS = 0.0;
+        int aN = 0, lN = 0;
+        for (int mi = std::max(0, m0); mi < m1 && mi < HIST_MINUTES; ++mi) {
+            const HistMinute& m = data[mi];
+            ev[c] |= m.events;
+            if (m.cnt[sp.areaSlot] > 0) {
+                aS += m.sum[sp.areaSlot] / m.cnt[sp.areaSlot];
+                aM = std::max(aM, (double)m.maxV[sp.areaSlot]);
+                aN++;
+            }
+            if (sp.lineSlot >= 0 && m.cnt[sp.lineSlot] > 0) { lS += m.sum[sp.lineSlot] / m.cnt[sp.lineSlot]; lN++; }
+        }
+        if (aN > 0) { avgY[c] = valToY(aS / aN); maxY[c] = valToY(aM); }
+        if (lN > 0) lineY[c] = valToY(lS / lN);
+    }
+
+    for (int c = 0; c < pw; ++c) {
+        if (!ev[c]) continue;
+        COLORREF ec = (ev[c] & HIST_EV_WHEA) ? COL_RED_TXT : ((ev[c] & HIST_EV_CRIT) ? COL_PURPLE : COL_ORANGE);
+        HPEN pe = CreatePen(PS_SOLID, 1, BlendColor(COL_CARD, ec, 0.6));
+        SelectObject(hdc, pe);
+        MoveToEx(hdc, px + c, py, NULL);
+        LineTo(hdc, px + c, py + ph);
+        SelectObject(hdc, penGrid);
+        DeleteObject(pe);
+    }
+
+    HPEN penArea = CreatePen(PS_SOLID, 1, BlendColor(COL_CARD, sp.areaCol, 0.45));
+    SelectObject(hdc, penArea);
+    for (int c = 0; c < pw; ++c) {
+        if (avgY[c] < 0) continue;
+        MoveToEx(hdc, px + c, py + ph, NULL);
+        LineTo(hdc, px + c, avgY[c]);
+    }
+    auto drawSeries = [&](const std::vector<int>& ys, COLORREF col, int width) {
+        HPEN pen = CreatePen(PS_SOLID, width, col);
+        SelectObject(hdc, pen);
+        bool down = false;
+        for (int c = 0; c < pw; ++c) {
+            if (ys[c] < 0) { down = false; continue; }
+            if (!down) { MoveToEx(hdc, px + c, ys[c], NULL); down = true; }
+            LineTo(hdc, px + c + 1, ys[c]);
+        }
+        SelectObject(hdc, penGrid);
+        DeleteObject(pen);
+    };
+    drawSeries(maxY, sp.areaCol, 1);
+    if (sp.lineSlot >= 0) drawSeries(lineY, sp.lineCol, 2);
+
+    if (sp.threshold > sp.lo && sp.threshold < sp.hi) {
+        HPEN penThr = CreatePen(PS_DOT, 1, COL_RED_TXT);
+        SelectObject(hdc, penThr);
+        int ty = valToY(sp.threshold);
+        MoveToEx(hdc, px, ty, NULL);
+        LineTo(hdc, px + pw, ty);
+        SelectObject(hdc, penGrid);
+        DeleteObject(penThr);
+        SetTextColor(hdc, COL_RED_TXT);
+        std::wstring tl = std::wstring(t.threshold) + L" " + FormatChartValue(sp.threshold, sp.isTemp);
+        RECT rt = { px, ty - 16, px + pw - 4, ty - 2 };
+        DrawTextW(hdc, tl.c_str(), -1, &rt, DT_RIGHT | DT_SINGLELINE);
+    }
+
+    if (DetailIsToday()) {
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        double nowM = st.wHour * 60 + st.wMinute;
+        if (nowM >= g_viewStart && nowM <= g_viewEnd) {
+            HPEN penNow = CreatePen(PS_SOLID, 1, COL_BLUE);
+            SelectObject(hdc, penNow);
+            int nx = minToX(nowM);
+            MoveToEx(hdc, nx, py, NULL);
+            LineTo(hdc, nx, py + ph);
+            SelectObject(hdc, penGrid);
+            DeleteObject(penNow);
+        }
+    }
+
+    // Hover read-out
+    if (g_hoverX >= px && g_hoverX < px + pw && g_hoverY >= py && g_hoverY < py + ph && !g_chartDragging) {
+        int mi = (int)std::floor(g_viewStart + (g_hoverX - px) * span / pw);
+        mi = std::max(0, std::min(HIST_MINUTES - 1, mi));
+        HPEN penHover = CreatePen(PS_SOLID, 1, COL_TEXT);
+        SelectObject(hdc, penHover);
+        MoveToEx(hdc, g_hoverX, py, NULL);
+        LineTo(hdc, g_hoverX, py + ph);
+        SelectObject(hdc, penGrid);
+        DeleteObject(penHover);
+
+        const HistMinute& m = data[mi];
+        std::vector<std::wstring> lines;
+        lines.push_back(MinuteLabel(mi));
+        if (m.cnt[sp.areaSlot] > 0) {
+            std::wstring l = std::wstring(t.avg) + L" " + FormatChartValue(m.sum[sp.areaSlot] / m.cnt[sp.areaSlot], sp.isTemp) +
+                             L"   " + t.peak + L" " + FormatChartValue(m.maxV[sp.areaSlot], sp.isTemp);
+            lines.push_back(l);
+        } else {
+            lines.push_back(t.noDataMin);
+        }
+        if (sp.lineSlot >= 0 && m.cnt[sp.lineSlot] > 0) {
+            const wchar_t* lname = (sp.lineSlot == HS_RAM_PCT) ? L"RAM" : (sp.lineSlot == HS_GPU1_LOAD ? L"GPU 1" : L"");
+            lines.push_back(std::wstring(lname) + L" " + FormatChartValue(m.sum[sp.lineSlot] / m.cnt[sp.lineSlot], sp.isTemp));
+        }
+        if (m.events & HIST_EV_WHEA)     lines.push_back(t.evWhea);
+        if (m.events & HIST_EV_CRIT)     lines.push_back(t.evCrit);
+        if (m.events & HIST_EV_THROTTLE) lines.push_back(t.evThrottle);
+
+        SelectObject(hdc, g_fontSmall);
+        int boxW = 0;
+        for (const auto& l : lines) {
+            SIZE sz;
+            GetTextExtentPoint32W(hdc, l.c_str(), (int)l.size(), &sz);
+            boxW = std::max(boxW, (int)sz.cx);
+        }
+        boxW += 16;
+        int boxH = (int)lines.size() * 16 + 10;
+        int bx = g_hoverX + 12, by = std::max(py + 4, g_hoverY - boxH - 8);
+        if (bx + boxW > px + pw) bx = g_hoverX - 12 - boxW;
+        RECT rb = { bx, by, bx + boxW, by + boxH };
+        HBRUSH brTip = CreateSolidBrush(COL_CARD);
+        FillRect(hdc, &rb, brTip);
+        DeleteObject(brTip);
+        HBRUSH brEdge = CreateSolidBrush(COL_TRACK);
+        FrameRect(hdc, &rb, brEdge);
+        DeleteObject(brEdge);
+        for (size_t i = 0; i < lines.size(); ++i) {
+            bool isEvent = (lines[i] == t.evWhea || lines[i] == t.evCrit || lines[i] == t.evThrottle);
+            SetTextColor(hdc, i == 0 ? COL_BLUE : (isEvent ? COL_ORANGE : COL_TEXT));
+            TextOutW(hdc, bx + 8, by + 5 + (int)i * 16, lines[i].c_str(), (int)lines[i].size());
+        }
+    }
+
+    SelectObject(hdc, oldPen);
+    DeleteObject(penArea);
+    DeleteObject(penGrid);
+
+    SelectObject(hdc, g_fontTiny ? g_fontTiny : g_fontSmall);
+    SetTextColor(hdc, COL_DIM);
+    TextOutW(hdc, 14, H - 18, t.hint, (int)wcslen(t.hint));
+
+    BitBlt(hdcWin, 0, 0, W, H, hdc, 0, 0, SRCCOPY);
+    SelectObject(hdc, oldBm);
+    DeleteObject(hbm);
+    DeleteDC(hdc);
+    EndPaint(hwnd, &ps);
+}
+
+void LayoutChartButtons(HWND hwnd) {
+    RECT rc;
+    GetClientRect(hwnd, &rc);
+    int x = rc.right - 14;
+    if (g_btnChartToday) { x -= 56; SetWindowPos(g_btnChartToday, NULL, x, 12, 56, 26, SWP_NOZORDER); }
+    if (g_btnChartNext)  { x -= 34; SetWindowPos(g_btnChartNext,  NULL, x, 12, 30, 26, SWP_NOZORDER); }
+    if (g_btnChartPrev)  { x -= 34; SetWindowPos(g_btnChartPrev,  NULL, x, 12, 30, 26, SWP_NOZORDER); }
+}
+
+LRESULT CALLBACK ChartWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+        case WM_CREATE: {
+            HINSTANCE hi = GetModuleHandleW(NULL);
+            g_btnChartPrev  = CreateWindowW(L"BUTTON", L"\u25c0", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 30, 26, hwnd, (HMENU)ID_CHART_PREV, hi, NULL);
+            g_btnChartNext  = CreateWindowW(L"BUTTON", L"\u25b6", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 30, 26, hwnd, (HMENU)ID_CHART_NEXT, hi, NULL);
+            g_btnChartToday = CreateWindowW(L"BUTTON", CDT().today, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 56, 26, hwnd, (HMENU)ID_CHART_TODAY, hi, NULL);
+            SendMessageW(g_btnChartPrev,  WM_SETFONT, (WPARAM)g_fontSmall, TRUE);
+            SendMessageW(g_btnChartNext,  WM_SETFONT, (WPARAM)g_fontSmall, TRUE);
+            SendMessageW(g_btnChartToday, WM_SETFONT, (WPARAM)g_fontSmall, TRUE);
+            LayoutChartButtons(hwnd);
+            return 0;
+        }
+        case WM_SIZE:
+            LayoutChartButtons(hwnd);
+            InvalidateRect(hwnd, NULL, FALSE);
+            return 0;
+        case WM_GETMINMAXINFO: {
+            auto mmi = reinterpret_cast<MINMAXINFO*>(lParam);
+            mmi->ptMinTrackSize.x = 520;
+            mmi->ptMinTrackSize.y = 300;
+            return 0;
+        }
+        case WM_COMMAND:
+            switch (LOWORD(wParam)) {
+                case ID_CHART_PREV:  SetDetailDay(ShiftYmd(g_detailDay, -1)); break;
+                case ID_CHART_NEXT:  SetDetailDay(ShiftYmd(g_detailDay, +1)); break;
+                case ID_CHART_TODAY: { SYSTEMTIME st; SetDetailDay(TodayYmd(st)); break; }
+            }
+            SetFocus(hwnd);  // keep Esc / wheel on the chart, not on the button
+            return 0;
+        case WM_MOUSEWHEEL: {
+            POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+            ScreenToClient(hwnd, &pt);
+            RECT pr = ChartPlotRect(hwnd);
+            int pw = pr.right - pr.left;
+            double span = g_viewEnd - g_viewStart;
+            double frac = std::max(0.0, std::min(1.0, (double)(pt.x - pr.left) / std::max(1, pw)));
+            double anchor = g_viewStart + frac * span;
+            double factor = (GET_WHEEL_DELTA_WPARAM(wParam) > 0) ? 0.75 : (1.0 / 0.75);
+            double newSpan = std::max(CHART_MIN_SPAN, std::min((double)HIST_MINUTES, span * factor));
+            g_viewStart = anchor - frac * newSpan;
+            g_viewEnd = g_viewStart + newSpan;
+            ClampChartView();
+            InvalidateRect(hwnd, NULL, FALSE);
+            return 0;
+        }
+        case WM_LBUTTONDOWN:
+            g_chartDragging = true;
+            g_dragLastX = GET_X_LPARAM(lParam);
+            SetCapture(hwnd);
+            SetFocus(hwnd);
+            return 0;
+        case WM_LBUTTONUP:
+            if (g_chartDragging) { g_chartDragging = false; ReleaseCapture(); InvalidateRect(hwnd, NULL, FALSE); }
+            return 0;
+        case WM_LBUTTONDBLCLK:
+            g_viewStart = 0.0;
+            g_viewEnd = (double)HIST_MINUTES;
+            InvalidateRect(hwnd, NULL, FALSE);
+            return 0;
+        case WM_MOUSEMOVE: {
+            int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
+            if (g_chartDragging) {
+                RECT pr = ChartPlotRect(hwnd);
+                double span = g_viewEnd - g_viewStart;
+                double dm = (double)(x - g_dragLastX) * span / std::max(1L, pr.right - pr.left);
+                g_viewStart -= dm;
+                g_viewEnd -= dm;
+                ClampChartView();
+                g_dragLastX = x;
+            }
+            g_hoverX = x;
+            g_hoverY = y;
+            TRACKMOUSEEVENT tme = { sizeof(tme), TME_LEAVE, hwnd, 0 };
+            TrackMouseEvent(&tme);
+            InvalidateRect(hwnd, NULL, FALSE);
+            return 0;
+        }
+        case WM_MOUSELEAVE:
+            g_hoverX = g_hoverY = -1;
+            InvalidateRect(hwnd, NULL, FALSE);
+            return 0;
+        case WM_KEYDOWN:
+            if (wParam == VK_ESCAPE) { DestroyWindow(hwnd); return 0; }
+            if (wParam == VK_LEFT)  { SetDetailDay(ShiftYmd(g_detailDay, -1)); return 0; }
+            if (wParam == VK_RIGHT) { SetDetailDay(ShiftYmd(g_detailDay, +1)); return 0; }
+            break;
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_PAINT:
+            PaintChartWindow(hwnd);
+            return 0;
+        case WM_DESTROY:
+            g_hwndChart = NULL;
+            g_btnChartPrev = g_btnChartNext = g_btnChartToday = NULL;
+            g_chartDragging = false;
+            return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+void ShowChartDetail(HWND owner, const ChartSpec& spec) {
+    g_detailSpec = spec;
+    g_viewStart = 0.0;
+    g_viewEnd = (double)HIST_MINUTES;
+    g_hoverX = g_hoverY = -1;
+    SYSTEMTIME st;
+    int today = TodayYmd(st);
+
+    if (!g_hwndChart) {
+        static bool registered = false;
+        HINSTANCE hInst = GetModuleHandleW(NULL);
+        if (!registered) {
+            WNDCLASSEXW wc = { sizeof(WNDCLASSEXW) };
+            wc.style         = CS_DBLCLKS;
+            wc.lpfnWndProc   = ChartWndProc;
+            wc.hInstance     = hInst;
+            wc.lpszClassName = L"WheaSentinelChartClass";
+            wc.hCursor       = LoadCursor(NULL, IDC_CROSS);
+            wc.hIcon         = LoadIconW(hInst, MAKEINTRESOURCEW(IDI_APP_ICON));
+            wc.hIconSm       = (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON, 16, 16, 0);
+            wc.hbrBackground = NULL;
+            registered = (RegisterClassExW(&wc) != 0);
+        }
+        RECT work = {};
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+        int w = std::min(1000L, (work.right - work.left) - 40);
+        int h = std::min(520L, (work.bottom - work.top) - 40);
+        int x = work.left + ((work.right - work.left) - w) / 2;
+        int y = work.top + ((work.bottom - work.top) - h) / 2;
+        // Owned by the panel (stays above it) but not modal: the panel keeps updating.
+        g_hwndChart = CreateWindowExW(WS_EX_TOPMOST, L"WheaSentinelChartClass", CDT().winTitle,
+                                      WS_OVERLAPPEDWINDOW, x, y, w, h, owner, NULL, hInst, NULL);
+        if (!g_hwndChart) return;
+    }
+    SetDetailDay(today);
+    ShowWindow(g_hwndChart, SW_SHOW);
+    SetForegroundWindow(g_hwndChart);
+    SetFocus(g_hwndChart);
+}
+
+
 void PositionBottomButtons(int extra) {
     const int by = 364 + extra;
     if (g_btnSettings) SetWindowPos(g_btnSettings, NULL, 146, by, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -2134,7 +2719,7 @@ void ExportComplianceHtmlReport() {
 
     std::wstring body;
     body += L"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>";
-    body += L"<title>WheaSentinel v2.1.0 — Hardware Telemetry &amp; Compliance Audit Report</title>";
+    body += L"<title>WheaSentinel v2.2.0 — Hardware Telemetry &amp; Compliance Audit Report</title>";
     body += L"<style>body{font-family:'Segoe UI',sans-serif;background:#121212;color:#eaeaea;margin:32px;line-height:1.5}"
             L"h1{color:#4fc3f7;margin-bottom:4px}h2{color:#81d4fa;border-bottom:1px solid #333;padding-bottom:6px;margin-top:26px}"
             L".meta{color:#9e9e9e;font-size:13px;margin-bottom:20px}"
@@ -2146,7 +2731,7 @@ void ExportComplianceHtmlReport() {
             L".sha{font-family:Consolas,monospace;background:#1a1a1a;padding:8px 12px;border:1px solid #333;color:#81d4fa;font-size:12px;margin-top:16px}"
             L".footer{margin-top:28px;font-size:12px;color:#888;border-top:1px solid #2e2e2e;padding-top:12px}</style></head><body>";
 
-    body += L"<h1>WheaSentinel v2.1.0 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
+    body += L"<h1>WheaSentinel v2.2.0 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
     body += L"<div class='meta'>Host: <strong>" + std::wstring(compName) + L"</strong> | Generated: <strong>" + genTs + L"</strong> | Uptime: <strong>" + comp.uptimeStr + L"</strong></div>";
 
     bool compliant = (g_novosWhea == 0 && g_novosCrit == 0);
@@ -2394,6 +2979,8 @@ void ApplyLanguageUI() {
     SetWindowTextW(g_btnExport, L().btnExport);
     SetWindowTextW(g_btnLang, L().btnLang);
     SetWindowTextW(g_btnSettings, L().btnSettings);
+    if (g_btnChartToday) SetWindowTextW(g_btnChartToday, CDT().today);
+    if (g_hwndChart) InvalidateRect(g_hwndChart, NULL, FALSE);
     InvalidateRect(g_hwndMain, NULL, FALSE);
 }
 
@@ -2420,6 +3007,7 @@ void TickMonitor() {
     if (g_cpuThrottling) newEvents |= HIST_EV_THROTTLE;
     RecordDayHistory(newEvents);
     RelayoutDayChartsIfNeeded(g_hwndMain);
+    if (g_hwndChart && DetailIsToday()) InvalidateRect(g_hwndChart, NULL, FALSE);
     g_lastTickTime = GetTimestamp(L"TIME");
 
     double maxNvmeCur = 0.0;
@@ -2502,6 +3090,7 @@ void DrawThermometer(HDC hdc, int x, int y, int w, int h, const wchar_t* title, 
 }
 
 void PaintWindow(HWND hwnd) {
+    g_chartHits.clear();
     PAINTSTRUCT ps;
     HDC hdcWin = BeginPaint(hwnd, &ps);
 
@@ -2830,7 +3419,7 @@ struct SettingsText {
 };
 
 const SettingsText SETTINGS_PT = {
-    L"Configura\u00e7\u00f5es \u2014 WheaSentinel v2.1.0",
+    L"Configura\u00e7\u00f5es \u2014 WheaSentinel v2.2.0",
     L"Limiares e Leitura [Thresholds]",
     L"Intervalo de leitura (ms, 500\u201310000)",
     L"Alerta de CPU (\u00b0C, 50\u2013115)",
@@ -2864,7 +3453,7 @@ const SettingsText SETTINGS_PT = {
 };
 
 const SettingsText SETTINGS_EN = {
-    L"Settings \u2014 WheaSentinel v2.1.0",
+    L"Settings \u2014 WheaSentinel v2.2.0",
     L"Thresholds & Polling [Thresholds]",
     L"Polling interval (ms, 500\u201310000)",
     L"CPU alert (\u00b0C, 50\u2013115)",
@@ -3289,7 +3878,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     double maxNv = 0.0;
                     for (const auto& d : g_nvmeDrives) if (d.online && d.currentC > maxNv) maxNv = d.currentC;
                     DispatchFleetAlertAsync(L"FLEET_TEST_PING", L"INFO",
-                                            L"WheaSentinel v2.1.0 connectivity test alert",
+                                            L"WheaSentinel v2.2.0 connectivity test alert",
                                             L"TEST_OK", g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current, maxNv);
                     break;
                 }
@@ -3332,6 +3921,20 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_PAINT:
             PaintWindow(hwnd);
             return 0;
+
+        case WM_LBUTTONUP: {  // v2.2.0: click a 24h chart to open the expanded view
+            const ChartHit* hit = FindChartHit(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+            if (hit) ShowChartDetail(hwnd, hit->spec);
+            return 0;
+        }
+        case WM_SETCURSOR:
+            if (LOWORD(lParam) == HTCLIENT) {
+                POINT pt;
+                GetCursorPos(&pt);
+                ScreenToClient(hwnd, &pt);
+                if (FindChartHit(pt.x, pt.y)) { SetCursor(LoadCursor(NULL, IDC_HAND)); return TRUE; }
+            }
+            break;
 
         case WM_DESTROY:
             SaveWindowPositionToConfig(hwnd);

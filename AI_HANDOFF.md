@@ -1,4 +1,4 @@
-# AI Handoff Guide — WheaSentinel (v2.1.0)
+# AI Handoff Guide — WheaSentinel (v2.2.0)
 
 > Short version. The full context guide is **[ai_agent_handoff_context_guide.md](ai_agent_handoff_context_guide.md)**.
 
@@ -6,7 +6,7 @@
 **WheaSentinel** (`vhpontes/WheaSentinel`) is a native C++17 / Win32 hardware telemetry monitor, PCIe WHEA-Logger Event ID 17 and AER auditor, continuous CSV recorder, borderless click-through OSD overlay, fleet alert forwarder, and SHA-256 signed HTML Compliance report generator for Windows 10/11 (x64).
 
 ## Core Architecture & Source Files
-- `WheaSentinel.cpp`: Main application (v2.1.0) in a single file:
+- `WheaSentinel.cpp`: Main application (v2.2.0) in a single file:
   - universal CPU telemetry via **PawnIO** (`IntelMSR.bin` per-core P-Core / E-Core, `RyzenSMU.bin` SMU / CCDs);
   - GPU monitoring via DXGI + PDH + AMD ADL (`atiadlxx.dll`) / NVIDIA NVML (`nvml.dll`);
   - NVMe S.M.A.R.T. temperature via `GENERIC_READ` storage IOCTL (`\\.\PhysicalDrive0..7`);
@@ -15,12 +15,13 @@
   - `[Fleet]` JSON Webhook (`winhttp.dll`) and UDP Syslog (`ws2_32.dll`);
   - SHA-256 HTML Compliance report (`bcrypt.dll`);
   - native Win32 **Settings modal** (`SettingsWndProc`, `ShowSettingsModal`, `SaveSettingsFromModal`, `ApplyRuntimeConfig`);
-  - **24h day charts** (`RecordDayHistory`, `DrawDayChart`, history CSV `C:\tmp\WheaSentinel_History_YYYYMMDD.csv`) and Intel PROCHOT / throttling flag (`g_cpuThrottling`), see ADR-011.
+  - **24h day charts** (`RecordDayHistory`, `DrawDayChart`, history CSV `C:\tmp\WheaSentinel_History_YYYYMMDD.csv`) and Intel PROCHOT / throttling flag (`g_cpuThrottling`), see ADR-011;
+  - **expanded chart window** (`ShowChartDetail`, `ChartWndProc`, `PaintChartWindow`): click-to-expand, hover read-out, zoom / pan, previous days, see ADR-012.
 - `installer.cpp`, `installer.rc` & `installer.manifest`: bilingual (PT-BR / EN) elevated installer (`WheaSentinel_AutoStart`) with `GetUserDefaultUILanguage()` detection, `/pt`, `/en` and `/quiet` flags, `\uXXXX` Unicode escapes, native Start Menu / Desktop shortcuts, Programs and Features entry, and a self-copy `uninstall.exe` (`/uninstall`). Build with `-lole32 -luuid`.
 
 ## Bilingual Documentation Map
-- **English (EN):** `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `docs/adr/README.md`, `docs/adr/ADR-001` through `ADR-011`.
-- **Portuguese (PT-BR):** `README.pt-BR.md`, `ROADMAP.pt-BR.md`, `docs/pt-BR/adr/README.md`, `docs/pt-BR/adr/ADR-001` through `ADR-011`.
+- **English (EN):** `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `docs/adr/README.md`, `docs/adr/ADR-001` through `ADR-012`.
+- **Portuguese (PT-BR):** `README.pt-BR.md`, `ROADMAP.pt-BR.md`, `docs/pt-BR/adr/README.md`, `docs/pt-BR/adr/ADR-001` through `ADR-012`.
 
 ## Build Command (MinGW-w64)
 ```powershell
