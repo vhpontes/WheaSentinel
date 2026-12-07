@@ -7,6 +7,9 @@
 #define WIN32_LEAN_AND_MEAN
 
 #include <windows.h>
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <winhttp.h>
 #include <intrin.h>
 #include <dxgi.h>
 #include <pdh.h>
@@ -34,9 +37,11 @@
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "winhttp.lib")
+#pragma comment(lib, "ws2_32.lib")
 
 // ============================================================================
-// Expanded Configuration (config.ini)
+// Expanded Configuration (config.ini) — Includes [Fleet] (v2.0.0)
 // ============================================================================
 struct SentinelConfig {
     // [Thresholds]
@@ -50,13 +55,19 @@ struct SentinelConfig {
     int windowX         = 20;
     int windowY         = 20;
     bool osdMode        = false;
-    int osdOpacity      = 215; // 80..255
+    int osdOpacity      = 215;
     // [Alerts]
     bool enableBeep         = true;
     bool enableTrayBalloons = true;
     // [Telemetry]
     bool enableCsvLog   = false;
     int csvIntervalSec  = 5;
+    // [Fleet]
+    bool enableWebhook  = false;
+    std::wstring webhookUrl;
+    bool enableSyslog   = false;
+    std::wstring syslogHost = L"127.0.0.1";
+    int syslogPort      = 514;
 };
 
 SentinelConfig g_cfg;
@@ -102,6 +113,12 @@ void LoadOrCreateConfig() {
 
         WriteIniInt(L"Telemetry", L"EnableCsvLog",   0, iniPath);
         WriteIniInt(L"Telemetry", L"CsvIntervalSec", 5, iniPath);
+
+        WriteIniInt(L"Fleet", L"EnableWebhook", 0, iniPath);
+        WritePrivateProfileStringW(L"Fleet", L"WebhookUrl", L"", iniPath.c_str());
+        WriteIniInt(L"Fleet", L"EnableSyslog", 0, iniPath);
+        WritePrivateProfileStringW(L"Fleet", L"SyslogHost", L"127.0.0.1", iniPath.c_str());
+        WriteIniInt(L"Fleet", L"SyslogPort", 514, iniPath);
     }
 
     int poll = GetPrivateProfileIntW(L"Thresholds", L"PollIntervalMs", 2000, iniPath.c_str());
@@ -128,6 +145,18 @@ void LoadOrCreateConfig() {
     g_cfg.enableCsvLog   = (GetPrivateProfileIntW(L"Telemetry", L"EnableCsvLog",   0, iniPath.c_str()) != 0);
     int csvSec           = GetPrivateProfileIntW(L"Telemetry", L"CsvIntervalSec", 5, iniPath.c_str());
     g_cfg.csvIntervalSec = std::max(1, std::min(3600, csvSec));
+
+    g_cfg.enableWebhook = (GetPrivateProfileIntW(L"Fleet", L"EnableWebhook", 0, iniPath.c_str()) != 0);
+    wchar_t urlBuf[512] = {};
+    GetPrivateProfileStringW(L"Fleet", L"WebhookUrl", L"", urlBuf, 512, iniPath.c_str());
+    g_cfg.webhookUrl = urlBuf;
+
+    g_cfg.enableSyslog = (GetPrivateProfileIntW(L"Fleet", L"EnableSyslog", 0, iniPath.c_str()) != 0);
+    wchar_t hostBuf[256] = {};
+    GetPrivateProfileStringW(L"Fleet", L"SyslogHost", L"127.0.0.1", hostBuf, 256, iniPath.c_str());
+    g_cfg.syslogHost = hostBuf;
+    int sPort = GetPrivateProfileIntW(L"Fleet", L"SyslogPort", 514, iniPath.c_str());
+    g_cfg.syslogPort = std::max(1, std::min(65535, sPort));
 }
 
 void SaveWindowPositionToConfig(HWND hwnd) {
@@ -140,15 +169,157 @@ void SaveWindowPositionToConfig(HWND hwnd) {
     }
 }
 
+std::string WideToUtf8(const std::wstring& w) {
+    if (w.empty()) return "";
+    int len = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, NULL, 0, NULL, NULL);
+    if (len <= 0) return "";
+    std::string out(len - 1, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, &out[0], len, NULL, NULL);
+    return out;
+}
+
+std::string JsonEscape(const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char c : s) {
+        if (c == '"') out += "\\\"";
+        else if (c == '\\') out += "\\\\";
+        else if (c == '\n') out += "\\n";
+        else if (c == '\r') out += "\\r";
+        else if ((unsigned char)c >= 0x20) out += c;
+    }
+    return out;
+}
+
 // ============================================================================
-// Universal CPU & Per-Core Topology / Thermal Telemetry (v1.9.0)
+// Asynchronous Fleet Alerting: JSON Webhook (WinHTTP) & UDP Syslog (Winsock2)
+// ============================================================================
+struct FleetAlertPayload {
+    bool sendWebhook;
+    std::wstring webhookUrl;
+    bool sendSyslog;
+    std::wstring syslogHost;
+    int syslogPort;
+    std::string jsonBody;
+    std::string syslogMsg;
+};
+
+DWORD WINAPI FleetDispatchThread(LPVOID lpParam) {
+    FleetAlertPayload* p = reinterpret_cast<FleetAlertPayload*>(lpParam);
+    if (!p) return 0;
+
+    // 1. UDP Syslog (RFC 3164/5424)
+    if (p->sendSyslog && !p->syslogHost.empty()) {
+        WSADATA wsa;
+        if (WSAStartup(MAKEWORD(2, 2), &wsa) == 0) {
+            ADDRINFOW hints = {};
+            hints.ai_family = AF_UNSPEC;
+            hints.ai_socktype = SOCK_DGRAM;
+            hints.ai_protocol = IPPROTO_UDP;
+            wchar_t portStr[16];
+            swprintf_s(portStr, L"%d", p->syslogPort);
+            PADDRINFOW res = NULL;
+            if (GetAddrInfoW(p->syslogHost.c_str(), portStr, &hints, &res) == 0 && res) {
+                SOCKET sock = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+                if (sock != INVALID_SOCKET) {
+                    sendto(sock, p->syslogMsg.c_str(), (int)p->syslogMsg.size(), 0, res->ai_addr, (int)res->ai_addrlen);
+                    closesocket(sock);
+                }
+                FreeAddrInfoW(res);
+            }
+            WSACleanup();
+        }
+    }
+
+    // 2. HTTP / HTTPS JSON Webhook via WinHTTP
+    if (p->sendWebhook && !p->webhookUrl.empty()) {
+        URL_COMPONENTSW uc = { sizeof(uc) };
+        wchar_t host[256] = {}, path[1024] = {};
+        uc.lpszHostName = host; uc.dwHostNameLength = 256;
+        uc.lpszUrlPath  = path; uc.dwUrlPathLength  = 1024;
+
+        if (WinHttpCrackUrl(p->webhookUrl.c_str(), 0, 0, &uc)) {
+            HINTERNET hSess = WinHttpOpen(L"WheaSentinel/2.0.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+            if (hSess) {
+                HINTERNET hConn = WinHttpConnect(hSess, host, uc.nPort, 0);
+                if (hConn) {
+                    DWORD flags = (uc.nScheme == INTERNET_SCHEME_HTTPS) ? WINHTTP_FLAG_SECURE : 0;
+                    HINTERNET hReq = WinHttpOpenRequest(hConn, L"POST", path[0] ? path : L"/", NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
+                    if (hReq) {
+                        const wchar_t* hdr = L"Content-Type: application/json; charset=utf-8\r\n";
+                        WinHttpSendRequest(hReq, hdr, (DWORD)-1L, (LPVOID)p->jsonBody.data(), (DWORD)p->jsonBody.size(), (DWORD)p->jsonBody.size(), 0);
+                        WinHttpReceiveResponse(hReq, NULL);
+                        WinHttpCloseHandle(hReq);
+                    }
+                    WinHttpCloseHandle(hConn);
+                }
+                WinHttpCloseHandle(hSess);
+            }
+        }
+    }
+
+    delete p;
+    return 0;
+}
+
+void DispatchFleetAlertAsync(const std::wstring& eventType, const std::wstring& severity, const std::wstring& summary,
+                             const std::wstring& hwId, double cpuPkgC, double cpuHotC, double gpuC, double nvmeC) {
+    if ((!g_cfg.enableWebhook || g_cfg.webhookUrl.empty()) && (!g_cfg.enableSyslog || g_cfg.syslogHost.empty())) {
+        return;
+    }
+
+    wchar_t compName[MAX_COMPUTERNAME_LENGTH + 1] = {};
+    DWORD compLen = MAX_COMPUTERNAME_LENGTH + 1;
+    GetComputerNameW(compName, &compLen);
+
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    char isoTs[64];
+    snprintf(isoTs, sizeof(isoTs), "%04d-%02d-%02dT%02d:%02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+
+    std::string hostUtf8    = JsonEscape(WideToUtf8(compName));
+    std::string typeUtf8    = JsonEscape(WideToUtf8(eventType));
+    std::string sevUtf8     = JsonEscape(WideToUtf8(severity));
+    std::string sumUtf8     = JsonEscape(WideToUtf8(summary));
+    std::string hwUtf8      = JsonEscape(WideToUtf8(hwId));
+
+    char jsonBuf[1280];
+    snprintf(jsonBuf, sizeof(jsonBuf),
+        "{\"source\":\"WheaSentinel\",\"version\":\"2.0.0\",\"host\":\"%s\",\"timestamp\":\"%s\","
+        "\"event_type\":\"%s\",\"severity\":\"%s\",\"hardware_id\":\"%s\",\"summary\":\"%s\","
+        "\"telemetry\":{\"cpu_pkg_c\":%.1f,\"cpu_hotspot_c\":%.1f,\"gpu_c\":%.1f,\"nvme_max_c\":%.1f},"
+        "\"content\":\"[WheaSentinel | %s] %s: %s\"}",
+        hostUtf8.c_str(), isoTs, typeUtf8.c_str(), sevUtf8.c_str(), hwUtf8.c_str(), sumUtf8.c_str(),
+        cpuPkgC, cpuHotC, gpuC, nvmeC, hostUtf8.c_str(), typeUtf8.c_str(), sumUtf8.c_str());
+
+    // Syslog PRI 10 (auth/kernel facility=1, severity=2 critical)
+    char syslogBuf[1024];
+    snprintf(syslogBuf, sizeof(syslogBuf), "<10>%s %s WheaSentinel[2.0.0]: [%s] [%s] %s (CPU=%.1fC, Hot=%.1fC, GPU=%.1fC, NVMe=%.1fC)",
+             isoTs, hostUtf8.c_str(), sevUtf8.c_str(), typeUtf8.c_str(), sumUtf8.c_str(), cpuPkgC, cpuHotC, gpuC, nvmeC);
+
+    FleetAlertPayload* payload = new FleetAlertPayload();
+    payload->sendWebhook = g_cfg.enableWebhook;
+    payload->webhookUrl  = g_cfg.webhookUrl;
+    payload->sendSyslog  = g_cfg.enableSyslog;
+    payload->syslogHost  = g_cfg.syslogHost;
+    payload->syslogPort  = g_cfg.syslogPort;
+    payload->jsonBody    = jsonBuf;
+    payload->syslogMsg   = syslogBuf;
+
+    HANDLE hThread = CreateThread(NULL, 0, FleetDispatchThread, payload, 0, NULL);
+    if (hThread) CloseHandle(hThread);
+    else delete payload;
+}
+
+// ============================================================================
+// Universal CPU & Per-Core Topology / Thermal Telemetry
 // ============================================================================
 enum class CpuVendor { Unknown, Intel, AMD };
 
 struct CoreThermalInfo {
-    int coreIndex = 0;          // 0-based physical core index
-    DWORD_PTR affinityMask = 0; // First logical processor mask of this core
-    std::wstring coreType;      // L"P-Core", L"E-Core", L"Core", or L"CCD"
+    int coreIndex = 0;
+    DWORD_PTR affinityMask = 0;
+    std::wstring coreType;
     double currentC = 0.0;
     double maxC = 0.0;
     bool online = false;
@@ -237,7 +408,6 @@ void DiscoverCpuCoreTopology() {
         auto info = reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(ptr);
         if (info->Relationship == RelationProcessorCore && info->Processor.GroupCount > 0) {
             KAFFINITY groupMask = info->Processor.GroupMask[0].Mask;
-            // Pick lowest set bit in groupMask as representative logical thread for this physical core
             DWORD_PTR firstThreadMask = groupMask & (~groupMask + 1);
             if (firstThreadMask != 0) {
                 CoreThermalInfo c;
@@ -387,7 +557,6 @@ bool ReadCpuTempPawnIo(double& outPkgTemp) {
             }
         }
 
-        // Also read IA32_PACKAGE_THERM_STATUS (0x1B1) if supported, else use hotspot core temp
         ULONG64 pkgMsr = 0;
         double pkgTemp = 0.0;
         if (PawnIoReadIntelMsr(0x1B1, pkgMsr) && (pkgMsr & (1ULL << 31))) {
@@ -412,7 +581,6 @@ bool ReadCpuTempPawnIo(double& outPkgTemp) {
             double tctlC = ((rawTemp >> 21) & 0x7FF) * 0.125;
             if (rawTemp & (1U << 19)) tctlC -= 49.0;
             if (tctlC > 0.0 && tctlC < 130.0) {
-                // Probe CCD1 (0x00059954) & CCD2 (0x00059958) thermal sensors
                 const ULONG ccdAddrs[2] = { 0x00059954, 0x00059958 };
                 double maxCcd = tctlC;
                 int hotCcd = 0;
@@ -1045,10 +1213,11 @@ std::wstring ComputeSha256Hex(const std::string& utf8Data) {
 #define ID_TRAY_CLEAR    304
 #define ID_TRAY_IGNORE   305
 #define ID_TRAY_EXPORT   306
-#define ID_TRAY_CONFIG   307
-#define ID_TRAY_RELOAD   308
-#define ID_TRAY_LOG      309
-#define ID_TRAY_EXIT     310
+#define ID_TRAY_TESTFLEET 307
+#define ID_TRAY_CONFIG   308
+#define ID_TRAY_RELOAD   309
+#define ID_TRAY_LOG      310
+#define ID_TRAY_EXIT     311
 
 const COLORREF COL_BG        = RGB(30, 30, 30);
 const COLORREF COL_CARD      = RGB(37, 37, 38);
@@ -1103,6 +1272,7 @@ struct LangPack {
     const wchar_t* trayClear;
     const wchar_t* trayIgnoreDevFmt;
     const wchar_t* trayExport;
+    const wchar_t* trayTestFleet;
     const wchar_t* trayConfig;
     const wchar_t* trayReload;
     const wchar_t* trayLog;
@@ -1112,7 +1282,7 @@ struct LangPack {
 };
 
 const LangPack LANG_PT = {
-    L"WheaSentinel — Telemetria por Núcleo & Compliance (v1.9.0)",
+    L"WheaSentinel — Telemetria, Compliance & Fleet (v2.0.0)",
     L"MONITOR DE DESEMPENHO",
     L"Sensores: Kernel + GPU",
     L"Sensores: Parcial",
@@ -1149,6 +1319,7 @@ const LangPack LANG_PT = {
     L"Zerar Alertas",
     L"Ignorar Dispositivo (%s)",
     L"Exportar Relatório Compliance (HTML)",
+    L"Testar Alerta Remoto (Webhook / Syslog)",
     L"Editar Configuração (config.ini)",
     L"Recarregar config.ini",
     L"Abrir Log de Eventos",
@@ -1158,7 +1329,7 @@ const LangPack LANG_PT = {
 };
 
 const LangPack LANG_EN = {
-    L"WheaSentinel — Per-Core Telemetry & Compliance (v1.9.0)",
+    L"WheaSentinel — Telemetry, Compliance & Fleet (v2.0.0)",
     L"PERFORMANCE MONITOR",
     L"Sensors: Kernel + GPU",
     L"Sensors: Partial",
@@ -1195,6 +1366,7 @@ const LangPack LANG_EN = {
     L"Clear Alerts",
     L"Ignore Device (%s)",
     L"Export Compliance Report (HTML)",
+    L"Test Fleet Alert (Webhook / Syslog)",
     L"Edit Configuration (config.ini)",
     L"Reload config.ini",
     L"Open Event Log",
@@ -1405,15 +1577,6 @@ AppLang LoadLangPref() {
     return result;
 }
 
-std::string WideToUtf8(const std::wstring& w) {
-    if (w.empty()) return "";
-    int len = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, NULL, 0, NULL, NULL);
-    if (len <= 0) return "";
-    std::string out(len - 1, '\0');
-    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, &out[0], len, NULL, NULL);
-    return out;
-}
-
 void AppendLog(const std::wstring& line) {
     CreateDirectoryW(L"C:\\tmp", NULL);
     std::ofstream f("C:\\tmp\\historico_erros.log", std::ios::app | std::ios::binary);
@@ -1527,7 +1690,7 @@ void ExportComplianceHtmlReport() {
 
     std::wstring body;
     body += L"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>";
-    body += L"<title>WheaSentinel v1.9.0 — Hardware Telemetry &amp; Compliance Audit Report</title>";
+    body += L"<title>WheaSentinel v2.0.0 — Hardware Telemetry &amp; Compliance Audit Report</title>";
     body += L"<style>body{font-family:'Segoe UI',sans-serif;background:#121212;color:#eaeaea;margin:32px;line-height:1.5}"
             L"h1{color:#4fc3f7;margin-bottom:4px}h2{color:#81d4fa;border-bottom:1px solid #333;padding-bottom:6px;margin-top:26px}"
             L".meta{color:#9e9e9e;font-size:13px;margin-bottom:20px}"
@@ -1539,7 +1702,7 @@ void ExportComplianceHtmlReport() {
             L".sha{font-family:Consolas,monospace;background:#1a1a1a;padding:8px 12px;border:1px solid #333;color:#81d4fa;font-size:12px;margin-top:16px}"
             L".footer{margin-top:28px;font-size:12px;color:#888;border-top:1px solid #2e2e2e;padding-top:12px}</style></head><body>";
 
-    body += L"<h1>WheaSentinel v1.9.0 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
+    body += L"<h1>WheaSentinel v2.0.0 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
     body += L"<div class='meta'>Host: <strong>" + std::wstring(compName) + L"</strong> | Generated: <strong>" + genTs + L"</strong> | Uptime: <strong>" + comp.uptimeStr + L"</strong></div>";
 
     bool compliant = (g_novosWhea == 0 && g_novosCrit == 0);
@@ -1587,7 +1750,6 @@ void ExportComplianceHtmlReport() {
     }
     body += L"</table>";
 
-    // Section 3: Per-Core CPU Thermal Distribution
     bool anyCoreOnline = false;
     for (const auto& c : g_cpuCores) if (c.online) anyCoreOnline = true;
     if (anyCoreOnline) {
@@ -1685,6 +1847,9 @@ void UpdatePdhCounters() {
 }
 
 void CheckSystemEvents(bool initOnly) {
+    double maxNvmeCur = 0.0;
+    for (const auto& d : g_nvmeDrives) if (d.online && d.currentC > maxNvmeCur) maxNvmeCur = d.currentC;
+
     EVT_HANDLE hWhea = EvtQuery(NULL, L"System", L"*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and (EventID=17)]]", EvtQueryChannelPath | EvtQueryReverseDirection);
     if (hWhea) {
         EVT_HANDLE events[5];
@@ -1727,6 +1892,8 @@ void CheckSystemEvents(bool initOnly) {
                             std::wstring devSummary = devName + L" (" + (!dev.venDevTag.empty() ? dev.venDevTag : L"N/A") + L") | " + dev.aerSummary;
                             AppendLog(L"[" + fullTs + L"] [WHEA ID 17] RecordId " + std::to_wstring(recId) + L" | " + devSummary);
                             UpdateSystemTray(true, L().trayBalloonWheaTitle, devSummary.c_str(), NIIF_ERROR);
+                            DispatchFleetAlertAsync(L"WHEA_PCIe_ID17", L"CRITICAL", devSummary, dev.venDevTag,
+                                                    g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current, maxNvmeCur);
                             if (g_cfg.enableBeep) Beep(1000, 300);
                         }
                     }
@@ -1763,6 +1930,9 @@ void CheckSystemEvents(bool initOnly) {
                     g_critLastRecId = recId;
                     AppendLog(L"[" + GetTimestamp(L"FULL") + L"] [CRITICAL] RecordId " + std::to_wstring(recId));
                     UpdateSystemTray(true, L().trayBalloonWheaTitle, L"System Critical Event (Level 1)", NIIF_ERROR);
+                    DispatchFleetAlertAsync(L"SYSTEM_CRITICAL_LEVEL1", L"CRITICAL",
+                                            L"Windows System Critical Event (RecordId " + std::to_wstring(recId) + L")",
+                                            L"SYSTEM", g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current, maxNvmeCur);
                     if (g_cfg.enableBeep) Beep(750, 450);
                 }
             }
@@ -1817,6 +1987,8 @@ void TickMonitor() {
         wchar_t msg[128];
         swprintf_s(msg, L"CPU: %.0f°C (Hotspot %.0f°C) | GPU: %.0f°C", g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current);
         UpdateSystemTray(true, L().trayBalloonTempTitle, msg, NIIF_WARNING);
+        DispatchFleetAlertAsync(L"THERMAL_THRESHOLD_EXCEEDED", L"WARNING", msg, L"THERMAL",
+                                g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current, maxNvmeCur);
     } else {
         if (!isOverheating) g_thermalBalloonSent = false;
         UpdateSystemTray(isAlert);
@@ -1922,7 +2094,6 @@ void PaintWindow(HWND hwnd) {
     SetTextColor(hdc, cpuCol);
     TextOutW(hdc, 165, 36, cpuBuf, (int)wcslen(cpuBuf));
 
-    // Dynamic CPU Title with Per-Core Hotspot indicator
     wchar_t cpuThermTitle[96];
     const wchar_t* baseCpuTitle = (g_cpuVendor == CpuVendor::AMD) ? L().cpuThermAmd : L().cpuThermIntel;
     if (!g_hotspotCoreLabel.empty() && g_hotspotTempC > 0.0) {
@@ -2035,7 +2206,8 @@ void PaintWindow(HWND hwnd) {
     if (!g_cfg.osdMode) {
         wchar_t footerBuf[80];
         if (!g_lastTickTime.empty()) {
-            swprintf_s(footerBuf, L"%s%s", L().updatedFmt, g_cfg.enableCsvLog ? L" [CSV]" : L"");
+            bool fleetOn = (g_cfg.enableWebhook || g_cfg.enableSyslog);
+            swprintf_s(footerBuf, L"%s%s%s", L().updatedFmt, g_cfg.enableCsvLog ? L" [CSV]" : L"", fleetOn ? L" [NET]" : L"");
             wchar_t finalFooter[80];
             swprintf_s(finalFooter, footerBuf, g_lastTickTime.c_str());
             SetTextColor(hdc, COL_DIM);
@@ -2096,12 +2268,13 @@ void ShowTrayContextMenu(HWND hwnd) {
         swprintf_s(ignBuf, L().trayIgnoreDevFmt, g_wheaLastDev.venDevTag.c_str());
         AppendMenuW(hMenu, MF_STRING, ID_TRAY_IGNORE, ignBuf);
     }
-    AppendMenuW(hMenu, MF_STRING, ID_TRAY_EXPORT, L().trayExport);
-    AppendMenuW(hMenu, MF_STRING, ID_TRAY_CONFIG, L().trayConfig);
-    AppendMenuW(hMenu, MF_STRING, ID_TRAY_RELOAD, L().trayReload);
-    AppendMenuW(hMenu, MF_STRING, ID_TRAY_LOG,    L().trayLog);
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_EXPORT,    L().trayExport);
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_TESTFLEET, L().trayTestFleet);
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_CONFIG,    L().trayConfig);
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_RELOAD,    L().trayReload);
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_LOG,       L().trayLog);
     AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(hMenu, MF_STRING, ID_TRAY_EXIT,   L().trayExit);
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_EXIT,      L().trayExit);
 
     SetForegroundWindow(hwnd);
     TrackPopupMenu(hMenu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, hwnd, NULL);
@@ -2170,6 +2343,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 case ID_TRAY_EXPORT:
                     ExportComplianceHtmlReport();
                     break;
+                case ID_TRAY_TESTFLEET: {
+                    double maxNv = 0.0;
+                    for (const auto& d : g_nvmeDrives) if (d.online && d.currentC > maxNv) maxNv = d.currentC;
+                    DispatchFleetAlertAsync(L"FLEET_TEST_PING", L"INFO",
+                                            L"WheaSentinel v2.0.0 connectivity test alert",
+                                            L"TEST_OK", g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current, maxNv);
+                    break;
+                }
                 case ID_TRAY_CONFIG:
                     ShellExecuteW(NULL, L"open", L"notepad.exe", GetConfigIniPath().c_str(), NULL, SW_SHOWNORMAL);
                     break;

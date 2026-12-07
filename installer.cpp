@@ -70,16 +70,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR pCmdLine, int) {
     }
 
     const wchar_t* titleSetup = isPt
-        ? L"WheaSentinel v1.9.0 \u2014 Instala\u00e7\u00e3o (M-Labs / MANATA)"
-        : L"WheaSentinel v1.9.0 \u2014 Setup (M-Labs / MANATA)";
+        ? L"WheaSentinel v2.0.0 \u2014 Instala\u00e7\u00e3o (M-Labs / MANATA)"
+        : L"WheaSentinel v2.0.0 \u2014 Setup (M-Labs / MANATA)";
 
     const wchar_t* promptMsg = isPt
-        ? L"Deseja instalar o WheaSentinel v1.9.0 (Telemetria por N\u00facleo & Compliance)?\n\n"
+        ? L"Deseja instalar o WheaSentinel v2.0.0 (Telemetria por N\u00facleo & Compliance)?\n\n"
           L"O instalador ir\u00e1:\n"
           L"\u2022 Verificar/instalar o driver de kernel PawnIO (se ausente)\n"
           L"\u2022 Instalar os bin\u00e1rios em C:\\Program Files\\WheaSentinel\n"
           L"\u2022 Configurar inicializa\u00e7\u00e3o autom\u00e1tica elevada no logon do Windows"
-        : L"Do you want to install WheaSentinel v1.9.0 (Per-Core Telemetry & Compliance)?\n\n"
+        : L"Do you want to install WheaSentinel v2.0.0 (Per-Core Telemetry & Compliance)?\n\n"
           L"This setup will:\n"
           L"\u2022 Check/install the signed PawnIO kernel driver (if missing)\n"
           L"\u2022 Deploy binaries to C:\\Program Files\\WheaSentinel\n"
