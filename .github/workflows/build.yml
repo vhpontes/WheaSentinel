@@ -63,7 +63,12 @@ jobs:
         shell: msys2 {0}
         run: |
           set -e
-          g++ $CXXFLAGS WheaSentinel.cpp -o WheaSentinel.exe $APP_LIBS
+          APP_RES=""
+          if [ -f WheaSentinel.rc ]; then
+            windres WheaSentinel.rc -O coff -o WheaSentinel.res
+            APP_RES="WheaSentinel.res"
+          fi
+          g++ $CXXFLAGS WheaSentinel.cpp $APP_RES -o WheaSentinel.exe $APP_LIBS
           windres installer.rc -O coff -o installer.res
           g++ $CXXFLAGS installer.cpp installer.res -o "WheaSentinel_Setup_${{ steps.ver.outputs.version }}.exe" -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static
           ls -l *.exe
