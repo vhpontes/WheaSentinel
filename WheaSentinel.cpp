@@ -1,4 +1,4 @@
-﻿#ifndef UNICODE
+#ifndef UNICODE
 #define UNICODE
 #endif
 #ifndef _UNICODE
@@ -7,6 +7,8 @@
 #define WIN32_LEAN_AND_MEAN
 
 #include <windows.h>
+#include <intrin.h>
+#include <dxgi.h>
 #include <pdh.h>
 #include <pdhmsg.h>
 #include <winevt.h>
@@ -22,6 +24,7 @@
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
+#pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "pdh.lib")
 #pragma comment(lib, "wevtapi.lib")
 #pragma comment(lib, "shell32.lib")
@@ -29,13 +32,16 @@
 #pragma comment(lib, "advapi32.lib")
 
 // ============================================================================
-// PawnIO Kernel Driver - Official PawnIOLib.dll Dynamic Client (Intel MSR)
+// Universal CPU Telemetry via PawnIO (Intel MSR + AMD Ryzen SMU)
 // ============================================================================
+enum class CpuVendor { Unknown, Intel, AMD };
+
 typedef HRESULT (STDAPICALLTYPE *PFN_pawnio_open)(PHANDLE handle);
 typedef HRESULT (STDAPICALLTYPE *PFN_pawnio_load)(HANDLE handle, const UCHAR* blob, SIZE_T size);
 typedef HRESULT (STDAPICALLTYPE *PFN_pawnio_execute)(HANDLE handle, PCSTR name, const ULONG64* in, SIZE_T in_size, PULONG64 out, SIZE_T out_size, PSIZE_T return_size);
 typedef HRESULT (STDAPICALLTYPE *PFN_pawnio_close)(HANDLE handle);
 
+CpuVendor g_cpuVendor = CpuVendor::Unknown;
 HMODULE g_hPawnDll = NULL;
 HANDLE g_hPawnIO = NULL;
 PFN_pawnio_open g_pfnPawnOpen = NULL;
@@ -46,12 +52,16 @@ bool g_pawnIoReady = false;
 int g_intelTjMax = 100;
 SIZE_T g_msrArgCount = 1;
 
-void LogPawnDiag(const wchar_t* step, HRESULT hr, ULONG64 extra = 0) {
-    CreateDirectoryW(L"C:\\tmp", NULL);
-    char buf[256];
-    sprintf_s(buf, "[PAWNIO-DIAG] %ls | HR=0x%08lX | Extra=0x%llX\r\n", step, (unsigned long)hr, (unsigned long long)extra);
-    std::ofstream f("C:\\tmp\\historico_erros.log", std::ios::app | std::ios::binary);
-    if (f.is_open()) f << buf;
+CpuVendor DetectCpuVendor() {
+    int regs[4] = { 0 };
+    __cpuid(regs, 0);
+    char vendor[13] = { 0 };
+    memcpy(vendor + 0, &regs[1], 4); // EBX
+    memcpy(vendor + 4, &regs[3], 4); // EDX
+    memcpy(vendor + 8, &regs[2], 4); // ECX
+    if (strcmp(vendor, "GenuineIntel") == 0) return CpuVendor::Intel;
+    if (strcmp(vendor, "AuthenticAMD") == 0) return CpuVendor::AMD;
+    return CpuVendor::Unknown;
 }
 
 std::wstring GetExeDirectory() {
@@ -62,7 +72,7 @@ std::wstring GetExeDirectory() {
     return (pos != std::wstring::npos) ? full.substr(0, pos) : L".";
 }
 
-bool PawnIoReadMsr(ULONG msrIndex, ULONG64& outValue) {
+bool PawnIoReadIntelMsr(ULONG msrIndex, ULONG64& outValue) {
     if (!g_hPawnIO || !g_pfnPawnExec) return false;
     ULONG64 outBuf[4] = { 0, 0, 0, 0 };
     SIZE_T retSize = 0;
@@ -84,102 +94,112 @@ bool PawnIoReadMsr(ULONG msrIndex, ULONG64& outValue) {
     return false;
 }
 
-bool InitPawnIoIntelMsr() {
+bool PawnIoReadAmdSmuReg(ULONG smnAddr, ULONG& outRegVal) {
+    if (!g_hPawnIO || !g_pfnPawnExec) return false;
+    ULONG64 inVal[1] = { smnAddr };
+    ULONG64 outBuf[2] = { 0, 0 };
+    SIZE_T retSize = 0;
+    HRESULT hr = g_pfnPawnExec(g_hPawnIO, "ioctl_read_smu_register", inVal, 1, outBuf, 1, &retSize);
+    if (SUCCEEDED(hr) && retSize >= 1) {
+        outRegVal = (ULONG)(outBuf[0] & 0xFFFFFFFFULL);
+        return true;
+    }
+    return false;
+}
+
+bool LoadPawnModuleFile(const std::wstring& fileName) {
+    std::wstring binPath = GetExeDirectory() + L"\\" + fileName;
+    std::ifstream file(binPath.c_str(), std::ios::binary | std::ios::ate);
+    if (!file.is_open()) return false;
+    std::streamsize size = file.tellg();
+    file.seekg(0, std::ios::beg);
+    if (size <= 0) return false;
+    std::vector<UCHAR> binData((size_t)size);
+    if (!file.read(reinterpret_cast<char*>(binData.data()), size)) return false;
+    return SUCCEEDED(g_pfnPawnLoad(g_hPawnIO, binData.data(), binData.size()));
+}
+
+bool InitPawnIoCpuTelemetry() {
+    g_cpuVendor = DetectCpuVendor();
+    if (g_cpuVendor == CpuVendor::Unknown) return false;
+
     g_hPawnDll = LoadLibraryW(L"PawnIOLib.dll");
     if (!g_hPawnDll) {
         g_hPawnDll = LoadLibraryW(L"C:\\Program Files\\PawnIO\\PawnIOLib.dll");
     }
-    if (!g_hPawnDll) {
-        LogPawnDiag(L"LoadLibraryW failed", HRESULT_FROM_WIN32(GetLastError()));
-        return false;
-    }
+    if (!g_hPawnDll) return false;
 
     g_pfnPawnOpen  = (PFN_pawnio_open)GetProcAddress(g_hPawnDll, "pawnio_open");
     g_pfnPawnLoad  = (PFN_pawnio_load)GetProcAddress(g_hPawnDll, "pawnio_load");
     g_pfnPawnExec  = (PFN_pawnio_execute)GetProcAddress(g_hPawnDll, "pawnio_execute");
     g_pfnPawnClose = (PFN_pawnio_close)GetProcAddress(g_hPawnDll, "pawnio_close");
 
-    if (!g_pfnPawnOpen || !g_pfnPawnLoad || !g_pfnPawnExec) {
-        LogPawnDiag(L"GetProcAddress failed", E_FAIL);
-        return false;
-    }
+    if (!g_pfnPawnOpen || !g_pfnPawnLoad || !g_pfnPawnExec) return false;
+    if (FAILED(g_pfnPawnOpen(&g_hPawnIO)) || !g_hPawnIO) return false;
 
-    HRESULT hrOpen = g_pfnPawnOpen(&g_hPawnIO);
-    if (FAILED(hrOpen) || !g_hPawnIO) {
-        LogPawnDiag(L"pawnio_open failed", hrOpen);
-        return false;
-    }
+    if (g_cpuVendor == CpuVendor::Intel) {
+        if (!LoadPawnModuleFile(L"IntelMSR.bin")) return false;
 
-    std::wstring binPath = GetExeDirectory() + L"\\IntelMSR.bin";
-    std::ifstream file(binPath.c_str(), std::ios::binary | std::ios::ate);
-    if (!file.is_open()) {
-        LogPawnDiag(L"IntelMSR.bin not found", HRESULT_FROM_WIN32(GetLastError()));
-        return false;
-    }
-
-    std::streamsize size = file.tellg();
-    file.seekg(0, std::ios::beg);
-    std::vector<UCHAR> binData((size_t)size);
-    file.read(reinterpret_cast<char*>(binData.data()), size);
-
-    HRESULT hrLoad = g_pfnPawnLoad(g_hPawnIO, binData.data(), binData.size());
-    if (FAILED(hrLoad)) {
-        LogPawnDiag(L"pawnio_load failed", hrLoad, (ULONG64)size);
-        return false;
-    }
-
-    ULONG64 outBuf[4] = { 0, 0, 0, 0 };
-    SIZE_T retSize = 0;
-    HRESULT hrExec = E_FAIL;
-
-    // Combinação A: in={0x19C}, in_size=1, out_size=1
-    ULONG64 inA[1] = { 0x19C };
-    hrExec = g_pfnPawnExec(g_hPawnIO, "ioctl_read_msr", inA, 1, outBuf, 1, &retSize);
-    if (SUCCEEDED(hrExec) && retSize >= 1) {
-        g_msrArgCount = 1;
-    } else {
-        // Combinação B: in={0, 0x19C} (Core 0, MSR), in_size=2, out_size=1
-        ULONG64 inB[2] = { 0, 0x19C };
-        hrExec = g_pfnPawnExec(g_hPawnIO, "ioctl_read_msr", inB, 2, outBuf, 1, &retSize);
+        ULONG64 outBuf[4] = { 0, 0, 0, 0 };
+        SIZE_T retSize = 0;
+        ULONG64 inA[1] = { 0x19C };
+        HRESULT hrExec = g_pfnPawnExec(g_hPawnIO, "ioctl_read_msr", inA, 1, outBuf, 1, &retSize);
         if (SUCCEEDED(hrExec) && retSize >= 1) {
-            g_msrArgCount = 2;
+            g_msrArgCount = 1;
         } else {
-            // Combinação C: in={0x19C, 0}, in_size=2, out_size=2
-            ULONG64 inC[2] = { 0x19C, 0 };
-            hrExec = g_pfnPawnExec(g_hPawnIO, "ioctl_read_msr", inC, 2, outBuf, 2, &retSize);
-            if (SUCCEEDED(hrExec) && retSize >= 1) g_msrArgCount = 3;
+            ULONG64 inB[2] = { 0, 0x19C };
+            hrExec = g_pfnPawnExec(g_hPawnIO, "ioctl_read_msr", inB, 2, outBuf, 1, &retSize);
+            if (SUCCEEDED(hrExec) && retSize >= 1) {
+                g_msrArgCount = 2;
+            } else {
+                ULONG64 inC[2] = { 0x19C, 0 };
+                hrExec = g_pfnPawnExec(g_hPawnIO, "ioctl_read_msr", inC, 2, outBuf, 2, &retSize);
+                if (SUCCEEDED(hrExec) && retSize >= 1) g_msrArgCount = 3;
+            }
+        }
+        if (FAILED(hrExec) || retSize == 0) return false;
+
+        ULONG64 targetMsr = 0;
+        if (PawnIoReadIntelMsr(0x1A2, targetMsr)) {
+            int tj = (int)((targetMsr >> 16) & 0xFF);
+            if (tj > 50 && tj <= 130) g_intelTjMax = tj;
+        }
+
+        if (outBuf[0] & (1ULL << 31)) {
+            g_pawnIoReady = true;
+            return true;
+        }
+    } else if (g_cpuVendor == CpuVendor::AMD) {
+        if (!LoadPawnModuleFile(L"RyzenSMU.bin")) return false;
+        // THM_TCON_CUR_TMP (0x00059800) on AMD Family 17h/19h/1Ah (Ryzen/EPYC)
+        ULONG rawTemp = 0;
+        if (PawnIoReadAmdSmuReg(0x00059800, rawTemp) && rawTemp != 0 && rawTemp != 0xFFFFFFFF) {
+            g_pawnIoReady = true;
+            return true;
         }
     }
-
-    if (FAILED(hrExec) || retSize == 0) {
-        LogPawnDiag(L"pawnio_execute failed (A/B/C)", hrExec, retSize);
-        return false;
-    }
-
-    ULONG64 targetMsr = 0;
-    if (PawnIoReadMsr(0x1A2, targetMsr)) {
-        int tj = (int)((targetMsr >> 16) & 0xFF);
-        if (tj > 50 && tj <= 130) g_intelTjMax = tj;
-    }
-
-    ULONG64 thermMsr = outBuf[0];
-    if (thermMsr & (1ULL << 31)) {
-        g_pawnIoReady = true;
-        LogPawnDiag(L"PawnIO MSR OK", S_OK, thermMsr);
-        return true;
-    }
-
-    LogPawnDiag(L"Bit 31 invalid in 0x19C", S_FALSE, thermMsr);
     return false;
 }
 
-bool ReadIntelCpuTempPawnIo(double& outTemp) {
+bool ReadCpuTempPawnIo(double& outTemp) {
     if (!g_pawnIoReady) return false;
-    ULONG64 thermMsr = 0;
-    if (PawnIoReadMsr(0x19C, thermMsr)) {
-        if (thermMsr & (1ULL << 31)) {
+
+    if (g_cpuVendor == CpuVendor::Intel) {
+        ULONG64 thermMsr = 0;
+        if (PawnIoReadIntelMsr(0x19C, thermMsr) && (thermMsr & (1ULL << 31))) {
             int delta = (int)((thermMsr >> 16) & 0x7F);
             double tempC = (double)(g_intelTjMax - delta);
+            if (tempC > 0.0 && tempC < 130.0) {
+                outTemp = tempC;
+                return true;
+            }
+        }
+    } else if (g_cpuVendor == CpuVendor::AMD) {
+        ULONG rawTemp = 0;
+        if (PawnIoReadAmdSmuReg(0x00059800, rawTemp) && rawTemp != 0 && rawTemp != 0xFFFFFFFF) {
+            // Bits [31:21] = temperature in steps of 0.125 C; Bit 19 = -49 C range offset
+            double tempC = ((rawTemp >> 21) & 0x7FF) * 0.125;
+            if (rawTemp & (1U << 19)) tempC -= 49.0;
             if (tempC > 0.0 && tempC < 130.0) {
                 outTemp = tempC;
                 return true;
@@ -202,11 +222,55 @@ void ShutdownPawnIo() {
 }
 
 // ============================================================================
-// AMD Display Library (ADL) - Minimal Native Bindings
+// Dynamic GPU Discovery (DXGI) & AMD Display Library (ADL)
 // ============================================================================
+struct GpuSlot {
+    std::wstring name;
+    UINT vendorId = 0;
+    int loadPct = 0;
+};
+
+std::vector<GpuSlot> g_gpus;
+
+void DiscoverSystemGpus() {
+    g_gpus.clear();
+    IDXGIFactory* pFactory = NULL;
+    if (SUCCEEDED(CreateDXGIFactory(__uuidof(IDXGIFactory), (void**)&pFactory)) && pFactory) {
+        IDXGIAdapter* pAdapter = NULL;
+        for (UINT i = 0; pFactory->EnumAdapters(i, &pAdapter) != DXGI_ERROR_NOT_FOUND; ++i) {
+            DXGI_ADAPTER_DESC desc;
+            if (SUCCEEDED(pAdapter->GetDesc(&desc))) {
+                // Skip Microsoft Basic Render Driver (0x1414)
+                if (desc.VendorId != 0x1414) {
+                    std::wstring rawName(desc.Description);
+                    // Shorten common verbose suffixes for clean UI layout
+                    size_t pos;
+                    if ((pos = rawName.find(L"Intel(R) ")) != std::wstring::npos) rawName.erase(pos, 9);
+                    if ((pos = rawName.find(L" Graphics")) != std::wstring::npos) rawName.erase(pos, 9);
+                    if ((pos = rawName.find(L"AMD ")) != std::wstring::npos) rawName.erase(pos, 4);
+                    if ((pos = rawName.find(L" Series")) != std::wstring::npos) rawName.erase(pos, 7);
+                    if (rawName.length() > 20) rawName = rawName.substr(0, 20);
+
+                    GpuSlot slot;
+                    slot.name = rawName + L" (GPU " + std::to_wstring(g_gpus.size()) + L"):";
+                    slot.vendorId = desc.VendorId;
+                    g_gpus.push_back(slot);
+                }
+            }
+            pAdapter->Release();
+            if (g_gpus.size() >= 2) break;
+        }
+        pFactory->Release();
+    }
+
+    if (g_gpus.empty()) {
+        g_gpus.push_back({ L"Integrated GPU (0):", 0x8086, 0 });
+        g_gpus.push_back({ L"Discrete GPU (1):", 0x1002, 0 });
+    }
+}
+
 #define ADL_OK 0
 #define ADL_MAX_PATH 256
-
 typedef void* (__stdcall *ADL_MAIN_MALLOC_CALLBACK)(int);
 
 struct AdapterInfo {
@@ -245,6 +309,7 @@ ADL_ADAPTER_NUMBEROFADAPTERS_GET g_AdlNumAdapters = NULL;
 ADL_ADAPTER_ADAPTERINFO_GET g_AdlAdapterInfo = NULL;
 ADL_OVERDRIVE5_TEMPERATURE_GET g_AdlTempGet = NULL;
 int g_amdAdapterIndex = -1;
+std::wstring g_amdGpuShortName = L"Radeon GPU";
 
 void* __stdcall AdlMainMemoryAlloc(int iSize) {
     return malloc(iSize);
@@ -283,6 +348,13 @@ bool InitAmdAdl() {
                     ADLTemperature temp = { sizeof(ADLTemperature), 0 };
                     if (g_AdlTempGet(infos[i].iAdapterIndex, 0, &temp) == ADL_OK && temp.iTemperature > 0) {
                         g_amdAdapterIndex = infos[i].iAdapterIndex;
+                        wchar_t wName[ADL_MAX_PATH] = {};
+                        MultiByteToWideChar(CP_ACP, 0, infos[i].strAdapterName, -1, wName, ADL_MAX_PATH);
+                        std::wstring s(wName);
+                        size_t p;
+                        if ((p = s.find(L"AMD ")) != std::wstring::npos) s.erase(p, 4);
+                        if ((p = s.find(L" Series")) != std::wstring::npos) s.erase(p, 7);
+                        if (!s.empty()) g_amdGpuShortName = s.substr(0, 20);
                         return true;
                     }
                 }
@@ -338,8 +410,9 @@ struct LangPack {
     const wchar_t* headerTitle;
     const wchar_t* sensorsFull;
     const wchar_t* sensorsPartial;
-    const wchar_t* cpuThermTitle;
-    const wchar_t* gpuThermTitle;
+    const wchar_t* cpuThermIntel;
+    const wchar_t* cpuThermAmd;
+    const wchar_t* gpuThermFmt;
     const wchar_t* statsFmt;
     const wchar_t* statsEmpty;
     const wchar_t* wheaAlertFmt;
@@ -361,12 +434,13 @@ struct LangPack {
 };
 
 const LangPack LANG_PT = {
-    L"WheaSentinel — Monitor Autônomo & PCIe (C++)",
+    L"WheaSentinel — Monitor Universal & PCIe (C++)",
     L"MONITOR DE DESEMPENHO",
-    L"Sensores: MSR + ADL",
+    L"Sensores: Kernel + ADL",
     L"Sensores: Parcial",
     L"Termômetro CPU (Intel MSR)",
-    L"Termômetro Radeon 550 (ADL)",
+    L"Termômetro CPU (AMD SMU)",
+    L"Termômetro %s (ADL)",
     L"Mín: %.0f°  |  Méd: %.1f°  |  Máx: %.0f°",
     L"Aguardando driver PawnIO...",
     L"ALERTA WHEA: %d erro(s) detectado(s)!",
@@ -388,12 +462,13 @@ const LangPack LANG_PT = {
 };
 
 const LangPack LANG_EN = {
-    L"WheaSentinel — Autonomous Hardware & PCIe Monitor",
+    L"WheaSentinel — Universal Hardware & PCIe Monitor",
     L"PERFORMANCE MONITOR",
-    L"Sensors: MSR + ADL",
+    L"Sensors: Kernel + ADL",
     L"Sensors: Partial",
     L"CPU Thermometer (Intel MSR)",
-    L"Radeon 550 Thermometer (ADL)",
+    L"CPU Thermometer (AMD SMU)",
+    L"%s Thermometer (ADL)",
     L"Min: %.0f°  |  Avg: %.1f°  |  Max: %.0f°",
     L"Waiting for PawnIO driver...",
     L"WHEA ALERT: %d error(s) detected!",
@@ -448,8 +523,6 @@ bool g_adlOnline = false;
 int g_cpuLoad = 0;
 double g_ramUsedGB = 0.0;
 double g_ramTotalGB = 0.0;
-int g_intelLoad = 0;
-int g_amdLoad = 0;
 
 TempStats g_cpuTemp;
 TempStats g_amdTemp;
@@ -577,16 +650,20 @@ void UpdatePdhCounters() {
         std::vector<BYTE> buffer(bufSize);
         auto items = reinterpret_cast<PPDH_FMT_COUNTERVALUE_ITEM_W>(buffer.data());
         if (PdhGetFormattedCounterArrayW(g_gpuCounter, PDH_FMT_DOUBLE, &bufSize, &itemCount, items) == ERROR_SUCCESS) {
-            double intelSum = 0.0, amdSum = 0.0;
+            double intelSum = 0.0, amdSum = 0.0, nvSum = 0.0;
             for (DWORD i = 0; i < itemCount; i++) {
                 if (items[i].FmtValue.CStatus == ERROR_SUCCESS && items[i].szName) {
                     std::wstring inst(items[i].szName);
                     if (inst.find(L"ven_8086") != std::wstring::npos) intelSum += items[i].FmtValue.doubleValue;
-                    if (inst.find(L"ven_1002") != std::wstring::npos) amdSum += items[i].FmtValue.doubleValue;
+                    else if (inst.find(L"ven_1002") != std::wstring::npos) amdSum += items[i].FmtValue.doubleValue;
+                    else if (inst.find(L"ven_10de") != std::wstring::npos) nvSum += items[i].FmtValue.doubleValue;
                 }
             }
-            g_intelLoad = (int)std::round(intelSum);
-            g_amdLoad = (int)std::round(amdSum);
+            for (auto& g : g_gpus) {
+                if (g.vendorId == 0x8086) g.loadPct = (int)std::round(intelSum);
+                else if (g.vendorId == 0x1002) g.loadPct = (int)std::round(amdSum);
+                else if (g.vendorId == 0x10DE) g.loadPct = (int)std::round(nvSum);
+            }
         }
     }
 }
@@ -681,7 +758,7 @@ void ApplyLanguageUI() {
 
 void TickMonitor() {
     double tCpu = 0.0;
-    if (ReadIntelCpuTempPawnIo(tCpu)) {
+    if (ReadCpuTempPawnIo(tCpu)) {
         g_cpuTemp.Add(tCpu);
     }
 
@@ -801,31 +878,31 @@ void PaintWindow(HWND hwnd) {
     SetTextColor(hdc, cpuCol);
     TextOutW(hdc, 165, 36, cpuBuf, (int)wcslen(cpuBuf));
 
-    DrawThermometer(hdc, 12, 58, W - 24, 50, L().cpuThermTitle, g_cpuTemp);
+    const wchar_t* cpuTitle = (g_cpuVendor == CpuVendor::AMD) ? L().cpuThermAmd : L().cpuThermIntel;
+    DrawThermometer(hdc, 12, 58, W - 24, 50, cpuTitle, g_cpuTemp);
 
-    SelectObject(hdc, g_fontReg);
-    SetTextColor(hdc, COL_MUTED);
-    TextOutW(hdc, 12, 116, L"Intel UHD 770 (GPU 0):", 22);
-    wchar_t intelBuf[32];
-    swprintf_s(intelBuf, L"%d%%", g_intelLoad);
-    SelectObject(hdc, g_fontBold);
-    SetTextColor(hdc, COL_TEXT);
-    TextOutW(hdc, 165, 116, intelBuf, (int)wcslen(intelBuf));
+    // Dynamic GPU slots (0 and 1)
+    for (size_t idx = 0; idx < g_gpus.size() && idx < 2; ++idx) {
+        int yPos = (idx == 0) ? 116 : 138;
+        SelectObject(hdc, g_fontReg);
+        SetTextColor(hdc, COL_MUTED);
+        TextOutW(hdc, 12, yPos, g_gpus[idx].name.c_str(), (int)g_gpus[idx].name.length());
 
-    SelectObject(hdc, g_fontReg);
-    SetTextColor(hdc, COL_MUTED);
-    TextOutW(hdc, 12, 138, L"Radeon 550 (GPU 1):", 19);
-    wchar_t amdBuf[48];
-    if (g_amdTemp.hasValue) {
-        swprintf_s(amdBuf, L"%d%% (%.0f °C)", g_amdLoad, g_amdTemp.current);
-    } else {
-        swprintf_s(amdBuf, L"%d%%", g_amdLoad);
+        wchar_t gpuBuf[48];
+        if (g_gpus[idx].vendorId == 0x1002 && g_amdTemp.hasValue) {
+            swprintf_s(gpuBuf, L"%d%% (%.0f °C)", g_gpus[idx].loadPct, g_amdTemp.current);
+        } else {
+            swprintf_s(gpuBuf, L"%d%%", g_gpus[idx].loadPct);
+        }
+        SelectObject(hdc, g_fontBold);
+        bool hot = (g_gpus[idx].vendorId == 0x1002 && g_amdTemp.hasValue && g_amdTemp.current >= 85.0);
+        SetTextColor(hdc, hot ? COL_RED_TXT : COL_TEXT);
+        TextOutW(hdc, 165, yPos, gpuBuf, (int)wcslen(gpuBuf));
     }
-    SelectObject(hdc, g_fontBold);
-    SetTextColor(hdc, (g_amdTemp.hasValue && g_amdTemp.current >= 85.0) ? COL_RED_TXT : COL_TEXT);
-    TextOutW(hdc, 165, 138, amdBuf, (int)wcslen(amdBuf));
 
-    DrawThermometer(hdc, 12, 160, W - 24, 50, L().gpuThermTitle, g_amdTemp);
+    wchar_t gpuThermTitle[64];
+    swprintf_s(gpuThermTitle, L().gpuThermFmt, g_amdGpuShortName.c_str());
+    DrawThermometer(hdc, 12, 160, W - 24, 50, gpuThermTitle, g_amdTemp);
 
     RECT rcWhea = { 12, 220, W - 12, 268 };
     HBRUSH brWhea = CreateSolidBrush(g_novosWhea > 0 ? COL_RED_BG : COL_GREEN_BG);
@@ -967,7 +1044,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         return 0;
     }
 
-    InitPawnIoIntelMsr();
+    DiscoverSystemGpus();
+    InitPawnIoCpuTelemetry();
     InitAmdAdl();
     g_corteWheaId = LoadWheaRecordId();
     CheckSystemEvents(true);
@@ -1006,6 +1084,3 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     if (hMutex) CloseHandle(hMutex);
     return 0;
 }
-
-
-
