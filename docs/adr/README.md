@@ -5,8 +5,10 @@ This directory documents the core architectural decisions behind **WheaSentinel*
 | ADR | Title | Status |
 | :--- | :--- | :--- |
 | [ADR-001](ADR-001-autonomous-kernel-telemetry.md) | Autonomous Kernel & GPU Telemetry without External HTTP Servers | Accepted |
-| [ADR-002](ADR-002-universal-cpu-and-gpu-discovery.md) | Universal CPU Architecture Detection (__cpuid) and Dynamic Multi-GPU Telemetry | Accepted |
+| [ADR-002](ADR-002-universal-cpu-and-gpu-discovery.md) | Universal CPU Architecture Detection (`__cpuid`) and Dynamic Multi-GPU Telemetry | Accepted |
 | [ADR-003](ADR-003-whea-pcie-registry-resolution-and-tray.md) | Automated PCIe Hardware Resolution via Registry and System Tray UX | Accepted |
 | [ADR-004](ADR-004-native-nvme-ioctl-and-standalone-setup.md) | Driverless NVMe Storage IOCTL Telemetry and Self-Extracting C++17 Setup | Accepted |
 | [ADR-005](ADR-005-pcie-aer-diagnostics-and-sha256-compliance.md) | PCIe AER Decoding and SHA-256 Signed Hardware Compliance Reports | Accepted |
 | [ADR-006](ADR-006-clickthrough-osd-csv-and-ini-configuration.md) | Click-Through OSD Overlay, Continuous CSV Logging, and Hot-Reloadable INI Config | Accepted |
+| [ADR-007](ADR-007-per-core-hybrid-telemetry-and-bilingual-setup.md) | Per-Core Hybrid CPU Thermal Telemetry and Unicode-Safe Bilingual Setup | Accepted |
+| [ADR-008](ADR-008-fleet-webhook-and-syslog-forwarding.md) | Asynchronous Fleet Alert Forwarding via JSON Webhook and UDP Syslog | Accepted |

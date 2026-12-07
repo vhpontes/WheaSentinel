@@ -10,3 +10,5 @@ Este diretório documenta as principais decisões de arquitetura do **WheaSentin
 | [ADR-004](ADR-004-telemetria-nvme-ioctl-e-instalador-nativo.md) | Telemetria NVMe Nativa via Storage IOCTL e Instalador Autoextraível em C++17 | Aceito |
 | [ADR-005](ADR-005-diagnostico-pcie-aer-e-compliance-sha256.md) | Decodificação PCIe AER e Relatórios de Compliance Assinados com SHA-256 | Aceito |
 | [ADR-006](ADR-006-osd-clickthrough-csv-e-configuracao-ini.md) | Modo OSD Transparente (Click-Through), Gravador CSV e Configuração INI Dinâmica | Aceito |
+
+| [ADR-008](ADR-008-encaminhamento-fleet-webhook-e-syslog.md) | Encaminhamento Assincrono de Alertas para Frotas via Webhook JSON e UDP Syslog (e Modal v2.0.1) | Aceito |
