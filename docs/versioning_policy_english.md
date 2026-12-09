@@ -33,7 +33,7 @@ Builds and releases are automated by `.github/workflows/build.yml`. Every push a
    windres WheaSentinel.rc -O coff -o WheaSentinel.res
    g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp WheaSentinel.res -o WheaSentinel.exe `
        -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 `
-       -static-libgcc -static-libstdc++
+       -static
    ```
 2. **Record the change** at the top of `CHANGELOG.md` under `## [vX.Y.Z] - YYYY-MM-DD` and update README, ROADMAP and ADRs in EN and PT-BR.
 3. **Commit (code first, docs after), open a PR and merge into `main`.**

@@ -243,7 +243,7 @@ DWORD WINAPI FleetDispatchThread(LPVOID lpParam) {
         uc.lpszUrlPath  = path; uc.dwUrlPathLength  = 1024;
 
         if (WinHttpCrackUrl(p->webhookUrl.c_str(), 0, 0, &uc)) {
-            HINTERNET hSess = WinHttpOpen(L"WheaSentinel/2.2.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+            HINTERNET hSess = WinHttpOpen(L"WheaSentinel/2.2.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             if (hSess) {
                 HINTERNET hConn = WinHttpConnect(hSess, host, uc.nPort, 0);
                 if (hConn) {
@@ -289,7 +289,7 @@ void DispatchFleetAlertAsync(const std::wstring& eventType, const std::wstring& 
 
     char jsonBuf[1280];
     snprintf(jsonBuf, sizeof(jsonBuf),
-        "{\"source\":\"WheaSentinel\",\"version\":\"2.2.0\",\"host\":\"%s\",\"timestamp\":\"%s\","
+        "{\"source\":\"WheaSentinel\",\"version\":\"2.2.1\",\"host\":\"%s\",\"timestamp\":\"%s\","
         "\"event_type\":\"%s\",\"severity\":\"%s\",\"hardware_id\":\"%s\",\"summary\":\"%s\","
         "\"telemetry\":{\"cpu_pkg_c\":%.1f,\"cpu_hotspot_c\":%.1f,\"gpu_c\":%.1f,\"nvme_max_c\":%.1f},"
         "\"content\":\"[WheaSentinel | %s] %s: %s\"}",
@@ -298,7 +298,7 @@ void DispatchFleetAlertAsync(const std::wstring& eventType, const std::wstring& 
 
     // Syslog PRI 10 (auth/kernel facility=1, severity=2 critical)
     char syslogBuf[1024];
-    snprintf(syslogBuf, sizeof(syslogBuf), "<10>%s %s WheaSentinel[2.2.0]: [%s] [%s] %s (CPU=%.1fC, Hot=%.1fC, GPU=%.1fC, NVMe=%.1fC)",
+    snprintf(syslogBuf, sizeof(syslogBuf), "<10>%s %s WheaSentinel[2.2.1]: [%s] [%s] %s (CPU=%.1fC, Hot=%.1fC, GPU=%.1fC, NVMe=%.1fC)",
              isoTs, hostUtf8.c_str(), sevUtf8.c_str(), typeUtf8.c_str(), sumUtf8.c_str(), cpuPkgC, cpuHotC, gpuC, nvmeC);
 
     FleetAlertPayload* payload = new FleetAlertPayload();
@@ -1309,7 +1309,7 @@ struct LangPack {
 };
 
 const LangPack LANG_PT = {
-    L"WheaSentinel — Telemetria, Compliance & Fleet (v2.2.0)",
+    L"WheaSentinel — Telemetria, Compliance & Fleet (v2.2.1)",
     L"MONITOR DE DESEMPENHO",
     L"Sensores: Kernel + GPU",
     L"Sensores: Parcial",
@@ -1358,7 +1358,7 @@ const LangPack LANG_PT = {
 };
 
 const LangPack LANG_EN = {
-    L"WheaSentinel — Telemetry, Compliance & Fleet (v2.2.0)",
+    L"WheaSentinel — Telemetry, Compliance & Fleet (v2.2.1)",
     L"PERFORMANCE MONITOR",
     L"Sensors: Kernel + GPU",
     L"Sensors: Partial",
@@ -2719,7 +2719,7 @@ void ExportComplianceHtmlReport() {
 
     std::wstring body;
     body += L"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>";
-    body += L"<title>WheaSentinel v2.2.0 — Hardware Telemetry &amp; Compliance Audit Report</title>";
+    body += L"<title>WheaSentinel v2.2.1 — Hardware Telemetry &amp; Compliance Audit Report</title>";
     body += L"<style>body{font-family:'Segoe UI',sans-serif;background:#121212;color:#eaeaea;margin:32px;line-height:1.5}"
             L"h1{color:#4fc3f7;margin-bottom:4px}h2{color:#81d4fa;border-bottom:1px solid #333;padding-bottom:6px;margin-top:26px}"
             L".meta{color:#9e9e9e;font-size:13px;margin-bottom:20px}"
@@ -2731,7 +2731,7 @@ void ExportComplianceHtmlReport() {
             L".sha{font-family:Consolas,monospace;background:#1a1a1a;padding:8px 12px;border:1px solid #333;color:#81d4fa;font-size:12px;margin-top:16px}"
             L".footer{margin-top:28px;font-size:12px;color:#888;border-top:1px solid #2e2e2e;padding-top:12px}</style></head><body>";
 
-    body += L"<h1>WheaSentinel v2.2.0 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
+    body += L"<h1>WheaSentinel v2.2.1 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
     body += L"<div class='meta'>Host: <strong>" + std::wstring(compName) + L"</strong> | Generated: <strong>" + genTs + L"</strong> | Uptime: <strong>" + comp.uptimeStr + L"</strong></div>";
 
     bool compliant = (g_novosWhea == 0 && g_novosCrit == 0);
@@ -3419,7 +3419,7 @@ struct SettingsText {
 };
 
 const SettingsText SETTINGS_PT = {
-    L"Configura\u00e7\u00f5es \u2014 WheaSentinel v2.2.0",
+    L"Configura\u00e7\u00f5es \u2014 WheaSentinel v2.2.1",
     L"Limiares e Leitura [Thresholds]",
     L"Intervalo de leitura (ms, 500\u201310000)",
     L"Alerta de CPU (\u00b0C, 50\u2013115)",
@@ -3453,7 +3453,7 @@ const SettingsText SETTINGS_PT = {
 };
 
 const SettingsText SETTINGS_EN = {
-    L"Settings \u2014 WheaSentinel v2.2.0",
+    L"Settings \u2014 WheaSentinel v2.2.1",
     L"Thresholds & Polling [Thresholds]",
     L"Polling interval (ms, 500\u201310000)",
     L"CPU alert (\u00b0C, 50\u2013115)",
@@ -3878,7 +3878,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     double maxNv = 0.0;
                     for (const auto& d : g_nvmeDrives) if (d.online && d.currentC > maxNv) maxNv = d.currentC;
                     DispatchFleetAlertAsync(L"FLEET_TEST_PING", L"INFO",
-                                            L"WheaSentinel v2.2.0 connectivity test alert",
+                                            L"WheaSentinel v2.2.1 connectivity test alert",
                                             L"TEST_OK", g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current, maxNv);
                     break;
                 }

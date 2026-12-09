@@ -38,7 +38,7 @@ O build e a publicação são automáticos (`.github/workflows/build.yml`). Cada
    windres WheaSentinel.rc -O coff -o WheaSentinel.res
    g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp WheaSentinel.res -o WheaSentinel.exe `
        -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 `
-       -static-libgcc -static-libstdc++
+       -static
    ```
 2. **Registrar a alteração** no topo do `CHANGELOG.md` com o cabeçalho `## [vX.Y.Z] - AAAA-MM-DD` e atualizar README, ROADMAP e ADRs em EN e PT-BR.
 3. **Commit (código primeiro, documentação depois), PR e merge no `main`.**
