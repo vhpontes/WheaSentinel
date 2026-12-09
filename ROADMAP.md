@@ -16,6 +16,7 @@
 ## Future Explorations
 - [x] **v2.1.0 — 24h Day Charts & Thermal Throttling Markers:** A 0h–24h chart under each monitored item (per-minute average and peak, alert threshold, WHEA / critical / PROCHOT markers) backed by a daily history CSV that survives restarts.
 - [x] **v2.2.0 — Expanded Chart Window:** Click-to-expand view of any 24h chart with hover read-out, mouse-wheel zoom, drag-to-pan and navigation to previous days.
+- [x] **v2.2.1 — Self-Contained Release Build:** Static link of the MinGW runtime (`libwinpthread-1.dll` launch error fixed) and a CI check that rejects binaries importing MinGW runtime DLLs.
 - [ ] **v2.3.0 — Automated Compliance Bundle Export:** Optional ZIP/JSON evidence bundle combining the HTML compliance report, SHA-256 manifest, CSV telemetry slice, and filtered event log.
 
 ---

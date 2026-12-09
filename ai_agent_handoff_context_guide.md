@@ -1,14 +1,14 @@
-# WheaSentinel — AI Agent Handoff & Context Guide (v2.2.0)
+# WheaSentinel — AI Agent Handoff & Context Guide (v2.2.1)
 
 ## 1. Mission & Project Identity
-- **Repository:** `vhpontes/WheaSentinel` (`main` branch, next tag `v2.2.0`; pushing a `v*` tag builds and publishes the release from `.github/workflows/build.yml`)
+- **Repository:** `vhpontes/WheaSentinel` (`main` branch, next tag `v2.2.1`; pushing a `v*` tag builds and publishes the release from `.github/workflows/build.yml`)
 - **Primary Language & Stack:** C++17, native Win32 APIs (`user32`, `gdi32`, `dxgi`, `pdh`, `wevtapi`, `shell32`, `comctl32`, `advapi32`, `bcrypt`, `winhttp`, `ws2_32`), compiled with **MinGW-w64** (`g++` and `windres`).
 - **Design Philosophy:** Zero external HTTP/JSON server dependency, deterministic low-overhead background telemetry, full bilingual support (`EN` and `PT-BR`), and native Win32 UI/UX.
 - **Authors / Attribution:** Victor Hugo Manata Pontes — M-Labs (Powered by MANATA) in collaboration with Gemini.
 
 ---
 
-## 2. Current State (`v2.2.0`)
+## 2. Current State (`v2.2.1`)
 1. **Universal CPU & Per-Core Thermal Telemetry:**
    - Detects CPU vendor via `__cpuid(0)` (`GenuineIntel` vs. `AuthenticAMD`) and loads the signed **PawnIO** kernel driver (`PawnIOLib.dll`) plus signed bytecode modules (`IntelMSR.bin` and `RyzenSMU.bin`).
    - Enumerates physical cores via `GetLogicalProcessorInformationEx(RelationProcessorCore)`, classifies Intel hybrid cores via `CPUID` leaf `0x1A` (`0x40` = `P-Core`, `0x20` = `E-Core`), polls per-core `IA32_THERM_STATUS` (`0x19C`) using `SetThreadAffinityMask`, and reads AMD SMU/CCD thermal registers (`0x00059800`, `0x00059954`, `0x00059958`) to track the real-time **Hotspot Core**.
@@ -26,7 +26,7 @@
 5. **SHA-256 Compliance Reports & Fleet Alerting (`[Fleet]`):**
    - Exports dark-themed HTML compliance reports (`C:\tmp\WheaSentinel_Compliance_YYYYMMDD_HHMMSS.html`) with SMBIOS firmware info, OS build, UEFI Secure Boot state, thermal policy table, per-core table, WHEA/AER history, and a Windows CNG (`bcrypt.dll`) **SHA-256** integrity seal.
    - Dispatches asynchronous (`CreateThread`) HTTP/HTTPS JSON webhooks (`winhttp.dll`) and UDP Syslog messages (`ws2_32.dll`) for WHEA ID 17, critical events, and thermal breaches.
-6. **Bilingual Setup & Uninstaller (`WheaSentinel_Setup_v2.2.0.exe`, see ADR-010):**
+6. **Bilingual Setup & Uninstaller (`WheaSentinel_Setup_v2.2.1.exe`, see ADR-010):**
    - Installs to `C:\Program Files\WheaSentinel`, registers the `WheaSentinel_AutoStart` logon task (`/RL HIGHEST`), creates native `IShellLinkW` shortcuts (Start Menu folder + Public Desktop, launching the task) and the `HKLM\...\Uninstall\WheaSentinel` entry; copies itself to `uninstall.exe` for `/uninstall [/quiet]`. Flags: `/pt`, `/en`, `/quiet`.
    - Auto-detects Windows UI language (`GetUserDefaultUILanguage()`) with `/pt` and `/en` CLI flags and `\uXXXX` Unicode escapes to avoid codepage *mojibake*.
 7. **24h Day Charts & Throttling Markers (v2.1.0, see ADR-011):**
@@ -47,13 +47,13 @@ Stop-Process -Name "WheaSentinel" -Force -ErrorAction SilentlyContinue
 windres WheaSentinel.rc -O coff -o WheaSentinel.res
 g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp WheaSentinel.res -o WheaSentinel.exe `
     -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 `
-    -static-libgcc -static-libstdc++
+    -static
 
 # 2. Compile standalone UAC installer (requires PawnIOLib.dll temporarily in working dir)
 Copy-Item "C:\Program Files\PawnIO\PawnIOLib.dll" -Destination ".\PawnIOLib.dll" -Force
 windres installer.rc -O coff -o installer.res
-g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode installer.cpp installer.res -o WheaSentinel_Setup_v2.2.0.exe `
-    -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static-libgcc -static-libstdc++
+g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode installer.cpp installer.res -o WheaSentinel_Setup_v2.2.1.exe `
+    -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static
 Remove-Item "PawnIOLib.dll", "installer.res" -Force -ErrorAction SilentlyContinue
 ```
 

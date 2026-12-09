@@ -1,4 +1,4 @@
-# AI Handoff Guide — WheaSentinel (v2.2.0)
+# AI Handoff Guide — WheaSentinel (v2.2.1)
 
 > Short version. The full context guide is **[ai_agent_handoff_context_guide.md](ai_agent_handoff_context_guide.md)**.
 
@@ -6,7 +6,7 @@
 **WheaSentinel** (`vhpontes/WheaSentinel`) is a native C++17 / Win32 hardware telemetry monitor, PCIe WHEA-Logger Event ID 17 and AER auditor, continuous CSV recorder, borderless click-through OSD overlay, fleet alert forwarder, and SHA-256 signed HTML Compliance report generator for Windows 10/11 (x64).
 
 ## Core Architecture & Source Files
-- `WheaSentinel.cpp`: Main application (v2.2.0) in a single file:
+- `WheaSentinel.cpp`: Main application (v2.2.1) in a single file:
   - universal CPU telemetry via **PawnIO** (`IntelMSR.bin` per-core P-Core / E-Core, `RyzenSMU.bin` SMU / CCDs);
   - GPU monitoring via DXGI + PDH + AMD ADL (`atiadlxx.dll`) / NVIDIA NVML (`nvml.dll`);
   - NVMe S.M.A.R.T. temperature via `GENERIC_READ` storage IOCTL (`\\.\PhysicalDrive0..7`);
@@ -26,7 +26,7 @@
 ## Build Command (MinGW-w64)
 ```powershell
 windres WheaSentinel.rc -O coff -o WheaSentinel.res
-g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp WheaSentinel.res -o WheaSentinel.exe -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 -static-libgcc -static-libstdc++
+g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp WheaSentinel.res -o WheaSentinel.exe -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 -static
 ```
 
 ## Rules for Agents

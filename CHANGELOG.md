@@ -2,6 +2,15 @@
 
 All notable changes to **WheaSentinel** are documented in this file.
 
+## [v2.2.1] - 2026-12-09
+### Fixed
+- **`libwinpthread-1.dll` not found on launch:** the release `WheaSentinel.exe` built by CI since the v2.1.0 history writer was linked only with `-static-libgcc -static-libstdc++`, so the MSYS2 UCRT64 toolchain left a dynamic import of `libwinpthread-1.dll`, which is not shipped. On a clean PC the app failed to start right after installation. The app is now linked with `-static`, like the installer, and needs no MinGW runtime DLL.
+
+### Build
+- CI now inspects the imports of every built `.exe` (`objdump -p`) and fails the build if any of them still imports `libwinpthread-1.dll`, `libgcc_s_*.dll`, `libstdc++-6.dll`, `libssp-0.dll` or `libgomp-1.dll`.
+- Build commands in the READMEs and handoff guides switched from `-static-libgcc -static-libstdc++` to `-static`.
+- Version strings bumped to `2.2.1`.
+
 ## [v2.2.0] - 2026-12-07
 ### Added
 - **Expanded chart window:** click any 24h chart on the panel (hand cursor) to open that series in a large, resizable window with value and time axes, the alert threshold, and the day's average and peak.

@@ -15,7 +15,7 @@ O **WheaSentinel** é um monitor nativo Win32 leve e autônomo desenvolvido em C
 
 ![WheaSentinel v2.1.0 com gráficos de 24h e o modal de configurações](docs/images/wheasentinel-v2.1.0-pt-BR.png)
 
-## Principais Recursos (v2.2.0)
+## Principais Recursos (v2.2.1)
 - **Gráficos de 24h, Visão Ampliada e Marcas de Throttling:** Um gráfico de 0h a 24h abaixo de cada item monitorado (carga da CPU / RAM, CPU, carga das GPUs, GPU e cada NVMe) com média e pico por minuto, linha do limiar de alerta, marcas de WHEA / crítico / PROCHOT um CSV de histórico diário que sobrevive a reinícios e uma janela ampliada (clique) com leitura por minuto, zoom e dias anteriores. Veja [Gráficos de 24 horas](#gráficos-de-24-horas-v210).
 - **Modal Nativo de Configurações e `config.ini`:** Visualize e altere limiares térmicos, intervalo de leitura, exibição/OSD, alertas, gravação CSV e encaminhamento para frotas diretamente em um modal nativo com tema escuro (botão `Config` ou **Configurações (Modal)** no menu do System Tray), com validação dos campos, **Salvar & Aplicar** imediato e sincronização com `config.ini`.
 - **Telemetria Térmica por Núcleo e *Hotspot* (Intel MSR + AMD Ryzen SMU):** Detecta o fabricante via `__cpuid`, mapeia os núcleos físicos via `GetLogicalProcessorInformationEx`, classifica núcleos híbridos Intel via `CPUID` leaf `0x1A` (`P-Core` / `E-Core`), lê o MSR `0x19C` por núcleo e sensores CCD AMD Ryzen (`RyzenSMU.bin`) via **PawnIO**, destacando o **núcleo mais quente (*Hotspot*)** em tempo real.
@@ -24,7 +24,7 @@ O **WheaSentinel** é um monitor nativo Win32 leve e autônomo desenvolvido em C
 - **Resolvedor PCIe e Diagnóstico AER (WHEA ID 17):** Resolve nomes de dispositivos `VEN_XXXX&DEV_YYYY` em `HKLM\SYSTEM\CurrentControlSet\Enum\PCI`, decodifica máscaras de erro AER, verifica a largura do link e filtra `VEN_1002&DEV_AAE0` e `C:\tmp\whea_ignore.txt`.
 - **Relatórios HTML de Compliance com Selo SHA-256 (`Audit`):** Exporta relatórios completos (`C:\tmp\WheaSentinel_Compliance_YYYYMMDD_HHMMSS.html`) com dados SMBIOS, versão do Windows, UEFI Secure Boot, política térmica, distribuição por núcleo, histórico AER e selo **SHA-256** via Windows CNG (`bcrypt.dll`).
 - **Modo OSD *Click-Through*, Gravador CSV e Alertas para Frotas:** Alterna o modo OSD transparente sem bordas (`WS_EX_LAYERED | WS_EX_TRANSPARENT`), grava telemetria contínua em CSV (`C:\tmp\WheaSentinel_Telemetry_YYYYMMDD.csv`) e envia alertas assíncronos via Webhook JSON (`winhttp.dll`) e UDP Syslog (`ws2_32.dll`).
-- **Interface e Instalador Bilíngues (`PT-BR` / `EN`):** Alternância instantânea de idioma na UI salva no Registro e instalador (`WheaSentinel_Setup_v2.2.0.exe`) com detecção automática de idioma e escapes Unicode seguros.
+- **Interface e Instalador Bilíngues (`PT-BR` / `EN`):** Alternância instantânea de idioma na UI salva no Registro e instalador (`WheaSentinel_Setup_v2.2.1.exe`) com detecção automática de idioma e escapes Unicode seguros.
 
 ## Modal de Configurações
 Abra pelo botão **`Config`** no painel (**`Cfg`** em inglês) ou pelo item **Configurações (Modal)** no menu do System Tray (o item da bandeja funciona também no modo OSD *click-through*). O painel principal fica desabilitado enquanto o modal está aberto.
@@ -93,19 +93,19 @@ SyslogPort=514
 ```
 
 ## Requisitos e Instalação
-1. **Recomendado (Instalador Bilíngue Autônomo):** Baixe o **`WheaSentinel_Setup_v2.2.0.exe`** na página de [Releases](https://github.com/vhpontes/WheaSentinel/releases/latest) e execute como Administrador. Ele instala em `C:\Program Files\WheaSentinel`, registra a tarefa elevada de logon `WheaSentinel_AutoStart`, cria atalhos no **Menu Iniciar** (pasta `WheaSentinel` com o programa e o desinstalador) e na **Área de Trabalho**, e registra o WheaSentinel em **Programas e Recursos** / **Aplicativos instalados**. Parâmetros: `/pt`, `/en`, `/quiet`.
+1. **Recomendado (Instalador Bilíngue Autônomo):** Baixe o **`WheaSentinel_Setup_v2.2.1.exe`** na página de [Releases](https://github.com/vhpontes/WheaSentinel/releases/latest) e execute como Administrador. Ele instala em `C:\Program Files\WheaSentinel`, registra a tarefa elevada de logon `WheaSentinel_AutoStart`, cria atalhos no **Menu Iniciar** (pasta `WheaSentinel` com o programa e o desinstalador) e na **Área de Trabalho**, e registra o WheaSentinel em **Programas e Recursos** / **Aplicativos instalados**. Parâmetros: `/pt`, `/en`, `/quiet`.
    - **Desinstalação:** use **Aplicativos instalados**, o atalho **Desinstalar WheaSentinel** no Menu Iniciar ou execute `"C:\Program Files\WheaSentinel\uninstall.exe" /uninstall` (acrescente `/quiet` para remover em silêncio). O driver PawnIO e os relatórios/logs em `C:\tmp` são mantidos.
-2. **Execução Portátil:** Baixe o **`WheaSentinel_Portable_v2.2.0.zip`** (ou extraia `WheaSentinel.exe`, `PawnIOLib.dll`, `IntelMSR.bin` e `RyzenSMU.bin`) numa pasta e execute o `WheaSentinel.exe` como Administrador. O driver PawnIO precisa estar instalado para as temperaturas da CPU.
+2. **Execução Portátil:** Baixe o **`WheaSentinel_Portable_v2.2.1.zip`** (ou extraia `WheaSentinel.exe`, `PawnIOLib.dll`, `IntelMSR.bin` e `RyzenSMU.bin`) numa pasta e execute o `WheaSentinel.exe` como Administrador. O driver PawnIO precisa estar instalado para as temperaturas da CPU.
 
 ## Compilação a partir do Código-Fonte (MinGW-w64)
 ```powershell
 windres WheaSentinel.rc -O coff -o WheaSentinel.res
-g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp WheaSentinel.res -o WheaSentinel.exe -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 -static-libgcc -static-libstdc++
+g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp WheaSentinel.res -o WheaSentinel.exe -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 -static
 ```
 ```powershell
 # Instalador (exige WheaSentinel.exe, PawnIOLib.dll, IntelMSR.bin e RyzenSMU.bin na pasta)
 windres installer.rc -O coff -o installer.res
-g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode installer.cpp installer.res -o WheaSentinel_Setup_v2.2.0.exe -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static-libgcc -static-libstdc++
+g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode installer.cpp installer.res -o WheaSentinel_Setup_v2.2.1.exe -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static
 ```
 
 ## Para Técnicos: Solução de Problemas
@@ -135,7 +135,7 @@ Execute o WheaSentinel **como Administrador**. Sem elevação, os sensores de ke
 ### Conferindo um download
 Cada release lista o SHA-256 de cada arquivo no `SHA256SUMS.txt` e nas notas do release. No PowerShell:
 ```powershell
-Get-FileHash .\WheaSentinel_Setup_v2.2.0.exe -Algorithm SHA256
+Get-FileHash .\WheaSentinel_Setup_v2.2.1.exe -Algorithm SHA256
 ```
 
 ## Hardware Testado

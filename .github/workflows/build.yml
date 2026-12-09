@@ -12,7 +12,7 @@ permissions:
 
 env:
   CXXFLAGS: -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode
-  APP_LIBS: -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 -static-libgcc -static-libstdc++
+  APP_LIBS: -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 -static
 
 jobs:
   build-windows:
@@ -72,6 +72,21 @@ jobs:
           windres installer.rc -O coff -o installer.res
           g++ $CXXFLAGS installer.cpp installer.res -o "WheaSentinel_Setup_${{ steps.ver.outputs.version }}.exe" -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static
           ls -l *.exe
+
+      - name: Verify the binaries need no MinGW runtime DLLs
+        shell: msys2 {0}
+        run: |
+          set -e
+          bad=0
+          for f in *.exe; do
+            echo "== $f"
+            objdump -p "$f" | grep "DLL Name" || true
+            if objdump -p "$f" | grep -iE "DLL Name: (libwinpthread|libgcc_s|libstdc\+\+|libssp|libgomp)" ; then
+              echo "::error::$f imports a MinGW runtime DLL that is not shipped (link with -static)"
+              bad=1
+            fi
+          done
+          exit $bad
 
       - name: Package portable ZIP and SHA-256 checksums
         shell: pwsh
