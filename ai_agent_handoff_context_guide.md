@@ -1,14 +1,14 @@
-# WheaSentinel — AI Agent Handoff & Context Guide (v2.3.0)
+# WheaSentinel — AI Agent Handoff & Context Guide (v2.4.0)
 
 ## 1. Mission & Project Identity
-- **Repository:** `vhpontes/WheaSentinel` (`main` branch, next tag `v2.3.0`; pushing a `v*` tag builds and publishes the release from `.github/workflows/build.yml`)
+- **Repository:** `vhpontes/WheaSentinel` (`main` branch, next tag `v2.4.0`; pushing a `v*` tag builds and publishes the release from `.github/workflows/build.yml`)
 - **Primary Language & Stack:** C++17, native Win32 APIs (`user32`, `gdi32`, `dxgi`, `pdh`, `wevtapi`, `shell32`, `comctl32`, `advapi32`, `bcrypt`, `winhttp`, `ws2_32`), compiled with **MinGW-w64** (`g++` and `windres`).
 - **Design Philosophy:** Zero external HTTP/JSON server dependency, deterministic low-overhead background telemetry, full bilingual support (`EN` and `PT-BR`), and native Win32 UI/UX.
 - **Authors / Attribution:** Victor Hugo Manata Pontes — M-Labs (Powered by MANATA) in collaboration with Gemini.
 
 ---
 
-## 2. Current State (`v2.3.0`)
+## 2. Current State (`v2.4.0`)
 1. **Universal CPU & Per-Core Thermal Telemetry:**
    - Detects CPU vendor via `__cpuid(0)` (`GenuineIntel` vs. `AuthenticAMD`) and loads the signed **PawnIO** kernel driver (`PawnIOLib.dll`) plus signed bytecode modules (`IntelMSR.bin` and `RyzenSMU.bin`).
    - Enumerates physical cores via `GetLogicalProcessorInformationEx(RelationProcessorCore)`, classifies Intel hybrid cores via `CPUID` leaf `0x1A` (`0x40` = `P-Core`, `0x20` = `E-Core`), polls per-core `IA32_THERM_STATUS` (`0x19C`) using `SetThreadAffinityMask`, and reads AMD SMU/CCD thermal registers (`0x00059800`, `0x00059954`, `0x00059958`) to track the real-time **Hotspot Core**.
@@ -28,13 +28,16 @@
    - **v2.3.0:** the report has two tabs (**Audit Report**, **Event Log**). The Event Log tab embeds the last `[Logs] ReportDays` daily event logs as escaped JSON (`BuildEventLogDaysScript`) and filters them in plain JS (`LOG_TAB_JS`): day navigation, From / To time range, level / type / text, hourly timeline, CSV export (ADR-013).
    - **Daily event log (v2.3.0):** `LogEvent` / `LogEventAt` append `YYYY-MM-DD HH:MM:SS | LEVEL | TYPE | message` to `C:\tmp\WheaSentinel_Events_YYYYMMDD.log`; `PurgeOldEventLogs` applies `[Logs] RetentionDays`. At start-up `CheckSystemEvents(true, true)` logs WHEA / Level 1 events newer than the persisted cut-offs (`ultimo_recordid_whea.txt`, `ultimo_recordid_crit.txt`) with their original time. `historico_erros.log` is legacy and no longer written.
    - Dispatches asynchronous (`CreateThread`) HTTP/HTTPS JSON webhooks (`winhttp.dll`) and UDP Syslog messages (`ws2_32.dll`) for WHEA ID 17, critical events, and thermal breaches.
-6. **Bilingual Setup & Uninstaller (`WheaSentinel_Setup_v2.3.0.exe`, see ADR-010):**
+6. **Bilingual Setup & Uninstaller (`WheaSentinel_Setup_v2.4.0.exe`, see ADR-010):**
    - Installs to `C:\Program Files\WheaSentinel`, registers the `WheaSentinel_AutoStart` logon task (`/RL HIGHEST`), creates native `IShellLinkW` shortcuts (Start Menu folder + Public Desktop, launching the task) and the `HKLM\...\Uninstall\WheaSentinel` entry; copies itself to `uninstall.exe` for `/uninstall [/quiet]`. Flags: `/pt`, `/en`, `/quiet`.
    - Auto-detects Windows UI language (`GetUserDefaultUILanguage()`) with `/pt` and `/en` CLI flags and `\uXXXX` Unicode escapes to avoid codepage *mojibake*.
 7. **24h Day Charts & Throttling Markers (v2.1.0, see ADR-011):**
    - One bucket per minute (average + peak) per series, appended to `C:\tmp\WheaSentinel_History_YYYYMMDD.csv` and reloaded at startup; charts drawn with GDI under each item (`DrawDayChart`), toggled by `[Display] ShowDayCharts`, hidden in OSD mode.
    - Click any chart to open the expanded window (`ShowChartDetail`, see ADR-012): hover read-out, mouse-wheel zoom, drag-to-pan, previous days from the history CSV.
    - Intel throttling / PROCHOT from current bits 0 and 2 of `IA32_THERM_STATUS` / `IA32_PACKAGE_THERM_STATUS` (`g_cpuThrottling`); not available on AMD.
+8. **Compliance Evidence Bundle (v2.4.0, see ADR-014):**
+   - `ExportComplianceBundle()` (panel **Compliance** button menu or tray **Export Evidence Bundle (ZIP)**) writes `C:\tmp\WheaSentinel_Evidence_<HOST>_YYYYMMDD_HHMMSS.zip` + `.zip.sha256`: `compliance_report.html` (from `BuildComplianceHtml()`), `bundle.json` (schema `wheasentinel.evidence-bundle/1`), `telemetry_slice.csv`, `history/*.csv`, `event_logs/WheaSentinel_Events_*.log`, `event_log.xml` (`CollectFilteredEventLog()`: WHEA-Logger, Kernel-Power 41, BugCheck 1001, Level 1), `whea_ignore.txt`, `SHA256SUMS.txt`.
+   - Window from `[Compliance] BundleHours` (1–168, default 24, in the Settings modal). The ZIP is built in memory in stored mode (`BuildStoredZip()`, CRC-32, UTF-8 names, no ZIP64) to avoid zlib / COM dependencies.
 
 ---
 
@@ -54,7 +57,7 @@ g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp Wh
 # 2. Compile standalone UAC installer (requires PawnIOLib.dll temporarily in working dir)
 Copy-Item "C:\Program Files\PawnIO\PawnIOLib.dll" -Destination ".\PawnIOLib.dll" -Force
 windres installer.rc -O coff -o installer.res
-g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode installer.cpp installer.res -o WheaSentinel_Setup_v2.3.0.exe `
+g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode installer.cpp installer.res -o WheaSentinel_Setup_v2.4.0.exe `
     -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static
 Remove-Item "PawnIOLib.dll", "installer.res" -Force -ErrorAction SilentlyContinue
 ```
@@ -67,7 +70,7 @@ Remove-Item "PawnIOLib.dll", "installer.res" -Force -ErrorAction SilentlyContinu
 - `README.md` / `README.pt-BR.md`: Bilingual overview, features, INI reference, build commands, and documentation links.
 - `CHANGELOG.md`: Chronological release log.
 - `ROADMAP.md` / `ROADMAP.pt-BR.md`: Completed milestones and future planned work.
-- `docs/adr/` & `docs/pt-BR/adr/`: Architecture Decision Records (`ADR-001` through `ADR-012`) kept synchronized across English and Portuguese.
+- `docs/adr/` & `docs/pt-BR/adr/`: Architecture Decision Records (`ADR-001` through `ADR-014`) kept synchronized across English and Portuguese.
 - **Documentation Rule:** Whenever adding features or changing behavior, update **both** English (`README.md`, `ROADMAP.md`, `docs/adr/`) and Portuguese (`README.pt-BR.md`, `ROADMAP.pt-BR.md`, `docs/pt-BR/adr/`) docs along with `CHANGELOG.md` and `AI_HANDOFF.md`.
 - **Tooling Rule:** Never write Markdown through PowerShell double-quoted strings (the backtick escapes corrupted `AI_HANDOFF.md` and ADR-007 before v2.0.2). Read the current file before overwriting, and change code first (build + test on Windows), docs second.
 

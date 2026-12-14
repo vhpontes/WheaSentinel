@@ -4,7 +4,7 @@
 
 [![Release](https://img.shields.io/github/v/release/vhpontes/WheaSentinel?color=4fc3f7&label=Vers%C3%A3o)](https://github.com/vhpontes/WheaSentinel/releases/latest)
 [![Plataforma](https://img.shields.io/badge/Plataforma-Windows%2010%2F11%20(x64)-0078d7)](#requisitos-e-instalação)
-[![Compliance](https://img.shields.io/badge/Auditoria-SHA--256%20%2B%20SMBIOS-66bb6a)](#principais-recursos-v230)
+[![Compliance](https://img.shields.io/badge/Auditoria-SHA--256%20%2B%20SMBIOS-66bb6a)](#principais-recursos-v240)
 
 Read this documentation in **[English (README.md)](README.md)** | **[Guia de Continuidade para Agentes de IA (AI_HANDOFF.md)](AI_HANDOFF.md)**.
 
@@ -15,7 +15,7 @@ O **WheaSentinel** é um monitor nativo Win32 leve e autônomo desenvolvido em C
 
 ![WheaSentinel v2.1.0 com gráficos de 24h e o modal de configurações](docs/images/wheasentinel-v2.1.0-pt-BR.png)
 
-## Principais Recursos (v2.3.0)
+## Principais Recursos (v2.4.0)
 - **Log de Eventos Diário e aba "Event Log" no Compliance (v2.3.0):** Um arquivo de log por dia, somente acréscimo (`C:\tmp\WheaSentinel_Events_AAAAMMDD.log`), com eventos WHEA, Nível 1, térmicos, de throttling, do usuário e de configuração, retenção configurável e uma segunda aba no relatório de Compliance para navegar pelos dias e filtrar por faixa de horário, nível, tipo e texto. Veja [Log de Eventos Diário](#log-de-eventos-diário-v230).
 - **Gráficos de 24h, Visão Ampliada e Marcas de Throttling:** Um gráfico de 0h a 24h abaixo de cada item monitorado (carga da CPU / RAM, CPU, carga das GPUs, GPU e cada NVMe) com média e pico por minuto, linha do limiar de alerta, marcas de WHEA / crítico / PROCHOT um CSV de histórico diário que sobrevive a reinícios e uma janela ampliada (clique) com leitura por minuto, zoom e dias anteriores. Veja [Gráficos de 24 horas](#gráficos-de-24-horas-v210).
 - **Modal Nativo de Configurações e `config.ini`:** Visualize e altere limiares térmicos, intervalo de leitura, exibição/OSD, alertas, gravação CSV e encaminhamento para frotas diretamente em um modal nativo com tema escuro (botão `Config` ou **Configurações (Modal)** no menu do System Tray), com validação dos campos, **Salvar & Aplicar** imediato e sincronização com `config.ini`.
@@ -24,8 +24,9 @@ O **WheaSentinel** é um monitor nativo Win32 leve e autônomo desenvolvido em C
 - **Temperatura S.M.A.R.T. Multi-Drive NVMe:** Consulta unidades físicas (`\\.\PhysicalDrive0..7`) via `GENERIC_READ` + `IOCTL_STORAGE_QUERY_PROPERTY` (`StorageDeviceTemperatureProperty`) sem drivers extras.
 - **Resolvedor PCIe e Diagnóstico AER (WHEA ID 17):** Resolve nomes de dispositivos `VEN_XXXX&DEV_YYYY` em `HKLM\SYSTEM\CurrentControlSet\Enum\PCI`, decodifica máscaras de erro AER, verifica a largura do link e filtra `VEN_1002&DEV_AAE0` e `C:\tmp\whea_ignore.txt`.
 - **Relatórios HTML de Compliance com Selo SHA-256 (`Audit`):** Exporta relatórios completos (`C:\tmp\WheaSentinel_Compliance_YYYYMMDD_HHMMSS.html`) com dados SMBIOS, versão do Windows, UEFI Secure Boot, política térmica, distribuição por núcleo, histórico AER e selo **SHA-256** via Windows CNG (`bcrypt.dll`).
+- **Pacote de Evidências de Compliance (ZIP / JSON, v2.4.0):** Com um clique (botão **Compliance** → **Exportar Pacote de Evidências (ZIP)**, ou pelo System Tray) junta o relatório HTML selado, um resumo `bundle.json`, o recorte do CSV de telemetria, o histórico por minuto e os logs de eventos diários das últimas *N* horas, o log System do Windows filtrado e um manifesto `SHA256SUMS.txt` em `C:\tmp\WheaSentinel_Evidence_<HOST>_AAAAMMDD_HHMMSS.zip`. Veja [Pacote de Evidências de Compliance](#pacote-de-evidências-de-compliance-v240).
 - **Modo OSD *Click-Through*, Gravador CSV e Alertas para Frotas:** Alterna o modo OSD transparente sem bordas (`WS_EX_LAYERED | WS_EX_TRANSPARENT`), grava telemetria contínua em CSV (`C:\tmp\WheaSentinel_Telemetry_YYYYMMDD.csv`) e envia alertas assíncronos via Webhook JSON (`winhttp.dll`) e UDP Syslog (`ws2_32.dll`).
-- **Interface e Instalador Bilíngues (`PT-BR` / `EN`):** Alternância instantânea de idioma na UI salva no Registro e instalador (`WheaSentinel_Setup_v2.3.0.exe`) com detecção automática de idioma e escapes Unicode seguros.
+- **Interface e Instalador Bilíngues (`PT-BR` / `EN`):** Alternância instantânea de idioma na UI salva no Registro e instalador (`WheaSentinel_Setup_v2.4.0.exe`) com detecção automática de idioma e escapes Unicode seguros.
 
 ## Modal de Configurações
 Abra pelo botão **`Config`** no painel (**`Cfg`** em inglês) ou pelo item **Configurações (Modal)** no menu do System Tray (o item da bandeja funciona também no modo OSD *click-through*). O painel principal fica desabilitado enquanto o modal está aberto.
@@ -35,7 +36,7 @@ Abra pelo botão **`Config`** no painel (**`Cfg`** em inglês) ou pelo item **Co
 | `[Thresholds]` | Intervalo de leitura, alerta de CPU / GPU / NVMe | 500–10000 ms; 50–115 °C; 50–115 °C; 45–95 °C |
 | `[Display]` | Iniciar minimizado, Sempre visível, OSD *click-through*, opacidade do OSD, gráficos de 24h | opacidade 80–255 |
 | `[Alerts]` | Bipe em eventos WHEA / críticos, balões na bandeja | — |
-| `[Telemetry]` | Gravação contínua em CSV, intervalo do CSV, retenção do log diário (`[Logs] RetentionDays`) | 1–3600 s; 0–3650 dias (0 = manter sempre) |
+| `[Telemetry]` | Gravação contínua em CSV, intervalo do CSV, retenção do log diário (`[Logs] RetentionDays`), janela do pacote de evidências (`[Compliance] BundleHours`) | 1–3600 s; 0–3650 dias (0 = manter sempre); 1–168 h |
 | `[Fleet]` | Webhook ligado/desligado + URL, Syslog ligado/desligado + host + porta | a URL deve começar com `http://` ou `https://`; porta 1–65535 |
 
 - **Salvar & Aplicar** (ou `Enter`) valida o formulário, grava todas as chaves no `config.ini` ativo, recarrega o arquivo e aplica tudo em tempo real: timer de leitura, sempre visível / modo OSD, gravador CSV e encaminhamento para frotas. Números fora da faixa são ajustados aos limites acima.
@@ -86,6 +87,25 @@ C:\tmp\WheaSentinel_Events_AAAAMMDD.log
 - **Relatório de Compliance:** a nova aba **Event Log** embute os últimos `[Logs] ReportDays` dias (padrão `14`, 1–90). Ela traz navegação entre dias (◀ / ▶, lista ou setas do teclado), faixa de horário **From / To** com atalhos de 6 horas, linha do tempo por hora (clique numa hora para filtrá-la), filtros CRIT / ERROR / WARN / INFO, filtro por tipo, busca de texto com destaque, contadores do dia (primeiro / último WHEA, alertas térmicos, episódios de throttling), linhas WHEA destacadas em vermelho e **Export filtered CSV**. Tudo fica dentro do mesmo arquivo HTML e é coberto pelo selo SHA-256.
 - O antigo `historico_erros.log` deixa de ser gravado e é mantido como está.
 
+## Pacote de Evidências de Compliance (v2.4.0)
+Clique em **Compliance** no painel e escolha **Exportar Pacote de Evidências (ZIP)** (o mesmo menu continua oferecendo o relatório HTML), ou use o item do System Tray. A janela de tempo é `[Compliance] BundleHours` (padrão 24 h, 1–168), editável no modal de Configurações. Ao terminar, uma caixa mostra o caminho, as contagens e o SHA-256 do ZIP, e o Explorer abre com o arquivo selecionado.
+
+| Arquivo no ZIP | Conteúdo |
+| :--- | :--- |
+| `compliance_report.html` | O mesmo relatório HTML com selo SHA-256 de **Exportar Relatório Compliance (HTML)**, com a aba **Event Log** |
+| `bundle.json` | Esquema `wheasentinel.evidence-bundle/1`: host, janela, status `COMPLIANT` / `ATTENTION_REQUIRED`, identidade do sistema, limiares, contagem e lista de eventos, e o tamanho e SHA-256 de cada outro arquivo |
+| `telemetry_slice.csv` | Linhas do `WheaSentinel_Telemetry_AAAAMMDD.csv` dentro da janela (só o cabeçalho se a gravação CSV estava desligada) |
+| `history/WheaSentinel_History_AAAAMMDD.csv` | Histórico por minuto de cada dia que cruza a janela |
+| `event_logs/WheaSentinel_Events_AAAAMMDD.log` | O log de eventos diário do WheaSentinel de cada dia que cruza a janela |
+| `event_log.xml` | Eventos do log System do Windows na janela: todo evento **WHEA-Logger**, **Kernel-Power 41**, **BugCheck 1001** e qualquer evento **Nível 1 (Crítico)**, como renderizados pelo `EvtRender` (até 5000) |
+| `whea_ignore.txt` | A lista de dispositivos PCIe ignorados, quando existir |
+| `SHA256SUMS.txt` | SHA-256 de cada arquivo acima (formato `sha256sum -c` / `Get-FileHash`) |
+
+O status no `bundle.json` só é `COMPLIANT` quando a janela não tem WHEA ID 17 não ignorado, Kernel-Power 41, BugCheck 1001 nem evento de Nível 1. Um arquivo `.zip.sha256` é gravado ao lado do ZIP e a exportação fica registrada no log de eventos diário. O ZIP é gravado sem compressão, então abre no Explorer do Windows e em qualquer descompactador. Para conferir no PowerShell:
+```powershell
+Get-FileHash .\WheaSentinel_Evidence_*.zip -Algorithm SHA256   # compare com o arquivo .zip.sha256
+```
+
 ## Configuração (`config.ini`)
 ```ini
 [Thresholds]
@@ -121,12 +141,15 @@ SyslogPort=514
 [Logs]
 RetentionDays=30
 ReportDays=14
+
+[Compliance]
+BundleHours=24
 ```
 
 ## Requisitos e Instalação
-1. **Recomendado (Instalador Bilíngue Autônomo):** Baixe o **`WheaSentinel_Setup_v2.3.0.exe`** na página de [Releases](https://github.com/vhpontes/WheaSentinel/releases/latest) e execute como Administrador. Ele instala em `C:\Program Files\WheaSentinel`, registra a tarefa elevada de logon `WheaSentinel_AutoStart`, cria atalhos no **Menu Iniciar** (pasta `WheaSentinel` com o programa e o desinstalador) e na **Área de Trabalho**, e registra o WheaSentinel em **Programas e Recursos** / **Aplicativos instalados**. Parâmetros: `/pt`, `/en`, `/quiet`.
+1. **Recomendado (Instalador Bilíngue Autônomo):** Baixe o **`WheaSentinel_Setup_v2.4.0.exe`** na página de [Releases](https://github.com/vhpontes/WheaSentinel/releases/latest) e execute como Administrador. Ele instala em `C:\Program Files\WheaSentinel`, registra a tarefa elevada de logon `WheaSentinel_AutoStart`, cria atalhos no **Menu Iniciar** (pasta `WheaSentinel` com o programa e o desinstalador) e na **Área de Trabalho**, e registra o WheaSentinel em **Programas e Recursos** / **Aplicativos instalados**. Parâmetros: `/pt`, `/en`, `/quiet`.
    - **Desinstalação:** use **Aplicativos instalados**, o atalho **Desinstalar WheaSentinel** no Menu Iniciar ou execute `"C:\Program Files\WheaSentinel\uninstall.exe" /uninstall` (acrescente `/quiet` para remover em silêncio). O driver PawnIO e os relatórios/logs em `C:\tmp` são mantidos.
-2. **Execução Portátil:** Baixe o **`WheaSentinel_Portable_v2.3.0.zip`** (ou extraia `WheaSentinel.exe`, `PawnIOLib.dll`, `IntelMSR.bin` e `RyzenSMU.bin`) numa pasta e execute o `WheaSentinel.exe` como Administrador. O driver PawnIO precisa estar instalado para as temperaturas da CPU.
+2. **Execução Portátil:** Baixe o **`WheaSentinel_Portable_v2.4.0.zip`** (ou extraia `WheaSentinel.exe`, `PawnIOLib.dll`, `IntelMSR.bin` e `RyzenSMU.bin`) numa pasta e execute o `WheaSentinel.exe` como Administrador. O driver PawnIO precisa estar instalado para as temperaturas da CPU.
 
 ## Compilação a partir do Código-Fonte (MinGW-w64)
 ```powershell
@@ -136,7 +159,7 @@ g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp Wh
 ```powershell
 # Instalador (exige WheaSentinel.exe, PawnIOLib.dll, IntelMSR.bin e RyzenSMU.bin na pasta)
 windres installer.rc -O coff -o installer.res
-g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode installer.cpp installer.res -o WheaSentinel_Setup_v2.3.0.exe -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static
+g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode installer.cpp installer.res -o WheaSentinel_Setup_v2.4.0.exe -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static
 ```
 
 ## Para Técnicos: Solução de Problemas
@@ -160,6 +183,7 @@ Execute o WheaSentinel **como Administrador**. Sem elevação, os sensores de ke
 | `C:\tmp\WheaSentinel_History_AAAAMMDD.csv` | Média / pico por minuto de cada série e a máscara de eventos (`1` WHEA, `2` crítico, `4` throttling) usada nos gráficos de 24h |
 | `C:\tmp\WheaSentinel_Telemetry_AAAAMMDD.csv` | Telemetria contínua quando o **CSV** está ligado |
 | `C:\tmp\WheaSentinel_Compliance_AAAAMMDD_HHMMSS.html` | Relatório de Compliance com selo SHA-256 |
+| `C:\tmp\WheaSentinel_Evidence_<HOST>_AAAAMMDD_HHMMSS.zip` (+ `.zip.sha256`) | Pacote de evidências de compliance (v2.4.0), veja [Pacote de Evidências de Compliance](#pacote-de-evidências-de-compliance-v240) |
 | `C:\tmp\WheaSentinel_Events_AAAAMMDD.log` | Log de eventos diário (v2.3.0), veja [Log de Eventos Diário](#log-de-eventos-diário-v230) |
 | `C:\tmp\ultimo_recordid_whea.txt`, `ultimo_recordid_crit.txt` | Último registro WHEA / Nível 1 visto, usado para recuperar eventos ocorridos com o programa fechado |
 | `C:\tmp\historico_erros.log` | Log antigo (até a v2.2.x, não é mais gravado) |
@@ -168,7 +192,7 @@ Execute o WheaSentinel **como Administrador**. Sem elevação, os sensores de ke
 ### Conferindo um download
 Cada release lista o SHA-256 de cada arquivo no `SHA256SUMS.txt` e nas notas do release. No PowerShell:
 ```powershell
-Get-FileHash .\WheaSentinel_Setup_v2.3.0.exe -Algorithm SHA256
+Get-FileHash .\WheaSentinel_Setup_v2.4.0.exe -Algorithm SHA256
 ```
 
 ## Hardware Testado
