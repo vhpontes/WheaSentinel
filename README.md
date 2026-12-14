@@ -4,7 +4,7 @@
 
 [![Release](https://img.shields.io/github/v/release/vhpontes/WheaSentinel?color=4fc3f7&label=Release)](https://github.com/vhpontes/WheaSentinel/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20(x64)-0078d7)](#requirements--installation)
-[![Compliance](https://img.shields.io/badge/Audit-SHA--256%20%2B%20SMBIOS-66bb6a)](#key-features-v220)
+[![Compliance](https://img.shields.io/badge/Audit-SHA--256%20%2B%20SMBIOS-66bb6a)](#key-features-v230)
 
 Read this documentation in **[Português do Brasil (README.pt-BR.md)](README.pt-BR.md)** | **[AI Agent Handoff Guide (AI_HANDOFF.md)](AI_HANDOFF.md)**.
 
@@ -15,7 +15,7 @@ Read this documentation in **[Português do Brasil (README.pt-BR.md)](README.pt-
 
 ![WheaSentinel v2.1.0 with 24h charts and the Settings modal (PT-BR UI)](docs/images/wheasentinel-v2.1.0-pt-BR.png)
 
-## Key Features (v2.2.1)
+## Key Features (v2.3.0)
 - **24h Day Charts, Expanded View & Throttling Markers:** A 0h–24h chart under each monitored item (CPU load / RAM, CPU, GPU load, GPU and every NVMe drive) with per-minute average and peak, alert-threshold line, WHEA / critical / PROCHOT markers, a daily history CSV that survives restarts, and a click-to-expand window with hover read-out, zoom and previous days. See [24h Day Charts](#24h-day-charts-v210).
 - **Native Win32 Settings Modal & `config.ini`:** View and modify thresholds, polling intervals, display/OSD options, alerts, CSV logging, and fleet alerting directly inside a native dark-themed modal (`Cfg` button or System Tray **Settings (Modal)**) with input validation, instant **Save & Apply**, and `config.ini` persistence.
 - **Per-Core & Hybrid CPU Thermal Telemetry (Intel MSR + AMD Ryzen SMU):** Auto-detects CPU vendor via `__cpuid`, maps physical cores via `GetLogicalProcessorInformationEx`, classifies Intel hybrid cores via `CPUID` leaf `0x1A` (`P-Core` / `E-Core`), polls per-core MSR `0x19C` and AMD Ryzen CCDs (`RyzenSMU.bin`) via signed **PawnIO**, and tracks the real-time **Hotspot Core**.
@@ -23,8 +23,9 @@ Read this documentation in **[Português do Brasil (README.pt-BR.md)](README.pt-
 - **Multi-Drive NVMe S.M.A.R.T. Storage Thermals:** Queries physical drives (`\\.\PhysicalDrive0..7`) using `GENERIC_READ` + `IOCTL_STORAGE_QUERY_PROPERTY` (`StorageDeviceTemperatureProperty`) with zero third-party storage drivers.
 - **PCIe Device Resolver & AER Diagnostics (WHEA ID 17):** Resolves `VEN_XXXX&DEV_YYYY` names from `HKLM\SYSTEM\CurrentControlSet\Enum\PCI`, decodes PCIe AER error bitmasks, checks link width, and filters `VEN_1002&DEV_AAE0` plus `C:\tmp\whea_ignore.txt`.
 - **SHA-256 Compliance Audit Reports (`Audit`):** Exports self-contained HTML compliance reports (`C:\tmp\WheaSentinel_Compliance_YYYYMMDD_HHMMSS.html`) with SMBIOS firmware details, OS build, UEFI Secure Boot status, thermal policy table, per-core breakdown, WHEA/AER history, and a Windows CNG (`bcrypt.dll`) **SHA-256** integrity seal.
+- **Compliance Evidence Bundle (ZIP / JSON, v2.3.0):** One click (**Compliance** button → **Export Evidence Bundle (ZIP)**, or the System Tray) packs the sealed HTML report, a `bundle.json` summary, the CSV telemetry slice and the 24h minute history for the last *N* hours, the filtered Windows System event log, and a `SHA256SUMS.txt` manifest into `C:\tmp\WheaSentinel_Evidence_<HOST>_YYYYMMDD_HHMMSS.zip`. See [Compliance Evidence Bundle](#compliance-evidence-bundle-v230).
 - **Click-Through OSD, Continuous CSV Recorder & Fleet Alerting:** Toggle borderless click-through OSD mode (`WS_EX_LAYERED | WS_EX_TRANSPARENT`), background CSV telemetry logging (`C:\tmp\WheaSentinel_Telemetry_YYYYMMDD.csv`), and asynchronous JSON Webhook (`winhttp.dll`) + UDP Syslog (`ws2_32.dll`) alert forwarding.
-- **Bilingual UI & Bilingual Setup (`EN` / `PT-BR`):** Instant UI language toggle persisted in Registry and locale-aware setup (`WheaSentinel_Setup_v2.2.1.exe`) with Unicode-safe strings.
+- **Bilingual UI & Bilingual Setup (`EN` / `PT-BR`):** Instant UI language toggle persisted in Registry and locale-aware setup (`WheaSentinel_Setup_v2.3.0.exe`) with Unicode-safe strings.
 
 ## Settings Modal
 Open it with the **`Cfg`** button on the panel (**`Config`** in PT-BR) or with **Settings (Modal)** in the System Tray menu (the tray entry also works in click-through OSD mode). The main panel is disabled while the modal is open.
@@ -59,6 +60,24 @@ Each monitored item has a chart of the current day underneath it, from **0h to 2
 - **On / off:** `[Display] ShowDayCharts` or the **24h charts under each item** checkbox in the Settings modal. Charts are always hidden in OSD mode; the panel grows to fit them.
 - **Throttling detection (Intel):** reads the *current* thermal-status and PROCHOT bits (0 and 2) of `IA32_THERM_STATUS` (per core) and `IA32_PACKAGE_THERM_STATUS`. While asserted, the CPU thermometer title shows `| PROCHOT`. AMD Ryzen has no equivalent public register, so no throttling marker is shown there.
 
+## Compliance Evidence Bundle (v2.3.0)
+Click **Compliance** on the panel and choose **Export Evidence Bundle (ZIP)** (the same menu still offers the HTML report), or use the System Tray entry. The window is `[Compliance] BundleHours` (default 24 h, 1–168), editable in the Settings modal. When it finishes, a dialog shows the path, the counts and the ZIP SHA-256, and Explorer opens with the file selected.
+
+| File in the ZIP | Content |
+| :--- | :--- |
+| `compliance_report.html` | The same SHA-256-sealed HTML report as **Export Compliance Report (HTML)** |
+| `bundle.json` | Schema `wheasentinel.evidence-bundle/1`: host, window, `COMPLIANT` / `ATTENTION_REQUIRED` status, system identity, thresholds, event counts and list, and the size and SHA-256 of every other file |
+| `telemetry_slice.csv` | Rows of `WheaSentinel_Telemetry_YYYYMMDD.csv` inside the window (header only if CSV logging was off) |
+| `history/WheaSentinel_History_YYYYMMDD.csv` | Per-minute history of each day that overlaps the window |
+| `event_log.xml` | System log events in the window: every **WHEA-Logger** event, **Kernel-Power 41**, **BugCheck 1001** and any **Level 1 (Critical)** event, as rendered by `EvtRender` (up to 5000) |
+| `app_event_log.txt`, `whea_ignore.txt` | WheaSentinel's own event log and the PCIe ignore list, when present |
+| `SHA256SUMS.txt` | SHA-256 of every file above (`sha256sum -c` / `Get-FileHash` format) |
+
+The status in `bundle.json` is `COMPLIANT` only when the window has no unignored WHEA ID 17, no Kernel-Power 41, no BugCheck 1001 and no Level 1 event. A `.zip.sha256` sidecar is written next to the ZIP. The ZIP is stored without compression, so it opens in Windows Explorer and any unzip tool. Check it in PowerShell:
+```powershell
+Get-FileHash .\WheaSentinel_Evidence_*.zip -Algorithm SHA256   # compare with the .zip.sha256 sidecar
+```
+
 ## Configuration (`config.ini`)
 ```ini
 [Thresholds]
@@ -84,6 +103,9 @@ EnableTrayBalloons=1
 EnableCsvLog=0
 CsvIntervalSec=5
 
+[Compliance]
+BundleHours=24
+
 [Fleet]
 EnableWebhook=0
 WebhookUrl=
@@ -93,9 +115,9 @@ SyslogPort=514
 ```
 
 ## Requirements & Installation
-1. **Recommended (Standalone Bilingual Setup):** Download **`WheaSentinel_Setup_v2.2.1.exe`** from the [Latest Release](https://github.com/vhpontes/WheaSentinel/releases/latest) and run as Administrator. It installs to `C:\Program Files\WheaSentinel`, registers the elevated `WheaSentinel_AutoStart` logon task, creates **Start Menu** (`WheaSentinel` folder with app + uninstall links) and **Desktop** shortcuts, and registers WheaSentinel in **Programs and Features** / **Apps & features**. Flags: `/pt`, `/en`, `/quiet`.
+1. **Recommended (Standalone Bilingual Setup):** Download **`WheaSentinel_Setup_v2.3.0.exe`** from the [Latest Release](https://github.com/vhpontes/WheaSentinel/releases/latest) and run as Administrator. It installs to `C:\Program Files\WheaSentinel`, registers the elevated `WheaSentinel_AutoStart` logon task, creates **Start Menu** (`WheaSentinel` folder with app + uninstall links) and **Desktop** shortcuts, and registers WheaSentinel in **Programs and Features** / **Apps & features**. Flags: `/pt`, `/en`, `/quiet`.
    - **Uninstall:** use **Apps & features**, the Start Menu link **Uninstall WheaSentinel**, or run `"C:\Program Files\WheaSentinel\uninstall.exe" /uninstall` (add `/quiet` for silent removal). The PawnIO driver and the reports/logs in `C:\tmp` are kept.
-2. **Portable Execution:** Download **`WheaSentinel_Portable_v2.2.1.zip`** (or extract `WheaSentinel.exe`, `PawnIOLib.dll`, `IntelMSR.bin`, and `RyzenSMU.bin`) into one folder and run `WheaSentinel.exe` elevated. The PawnIO driver must already be installed for CPU temperatures.
+2. **Portable Execution:** Download **`WheaSentinel_Portable_v2.3.0.zip`** (or extract `WheaSentinel.exe`, `PawnIOLib.dll`, `IntelMSR.bin`, and `RyzenSMU.bin`) into one folder and run `WheaSentinel.exe` elevated. The PawnIO driver must already be installed for CPU temperatures.
 
 ## Build from Source (MinGW-w64)
 ```powershell
@@ -105,7 +127,7 @@ g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp Wh
 ```powershell
 # Installer (needs WheaSentinel.exe, PawnIOLib.dll, IntelMSR.bin, RyzenSMU.bin in the folder)
 windres installer.rc -O coff -o installer.res
-g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode installer.cpp installer.res -o WheaSentinel_Setup_v2.2.1.exe -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static
+g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode installer.cpp installer.res -o WheaSentinel_Setup_v2.3.0.exe -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static
 ```
 
 ## For Technicians: Troubleshooting
@@ -129,13 +151,14 @@ Run WheaSentinel **as Administrator**. Without elevation the kernel sensors (CPU
 | `C:\tmp\WheaSentinel_History_YYYYMMDD.csv` | Per-minute average / peak of every series and the event bitmask (`1` WHEA, `2` critical, `4` throttling) used by the 24h charts |
 | `C:\tmp\WheaSentinel_Telemetry_YYYYMMDD.csv` | Continuous telemetry when **CSV** is enabled |
 | `C:\tmp\WheaSentinel_Compliance_YYYYMMDD_HHMMSS.html` | Compliance report with SHA-256 seal |
+| `C:\tmp\WheaSentinel_Evidence_<HOST>_YYYYMMDD_HHMMSS.zip` (+ `.zip.sha256`) | Compliance evidence bundle |
 | `C:\tmp\historico_erros.log` | WHEA / critical event log |
 | `C:\tmp\whea_ignore.txt` | Ignored PCIe devices |
 
 ### Verifying a download
 Every release lists the SHA-256 of each file in `SHA256SUMS.txt` and in the release notes. In PowerShell:
 ```powershell
-Get-FileHash .\WheaSentinel_Setup_v2.2.1.exe -Algorithm SHA256
+Get-FileHash .\WheaSentinel_Setup_v2.3.0.exe -Algorithm SHA256
 ```
 
 ## Tested Hardware

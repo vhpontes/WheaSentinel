@@ -28,6 +28,7 @@
 #include <fstream>
 #include <cstring>
 #include <cwctype>
+#include <cstdint>
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
@@ -64,6 +65,8 @@ struct SentinelConfig {
     // [Telemetry]
     bool enableCsvLog   = false;
     int csvIntervalSec  = 5;
+    // [Compliance] (v2.3.0)
+    int bundleHours     = 24;    // evidence bundle window, 1-168 h
     // [Fleet]
     bool enableWebhook  = false;
     std::wstring webhookUrl;
@@ -117,6 +120,8 @@ void LoadOrCreateConfig() {
         WriteIniInt(L"Telemetry", L"EnableCsvLog",   0, iniPath);
         WriteIniInt(L"Telemetry", L"CsvIntervalSec", 5, iniPath);
 
+        WriteIniInt(L"Compliance", L"BundleHours", 24, iniPath);
+
         WriteIniInt(L"Fleet", L"EnableWebhook", 0, iniPath);
         WritePrivateProfileStringW(L"Fleet", L"WebhookUrl", L"", iniPath.c_str());
         WriteIniInt(L"Fleet", L"EnableSyslog", 0, iniPath);
@@ -149,6 +154,8 @@ void LoadOrCreateConfig() {
     g_cfg.enableCsvLog   = (GetPrivateProfileIntW(L"Telemetry", L"EnableCsvLog",   0, iniPath.c_str()) != 0);
     int csvSec           = GetPrivateProfileIntW(L"Telemetry", L"CsvIntervalSec", 5, iniPath.c_str());
     g_cfg.csvIntervalSec = std::max(1, std::min(3600, csvSec));
+    int bHours           = GetPrivateProfileIntW(L"Compliance", L"BundleHours", 24, iniPath.c_str());
+    g_cfg.bundleHours    = std::max(1, std::min(168, bHours));
 
     g_cfg.enableWebhook = (GetPrivateProfileIntW(L"Fleet", L"EnableWebhook", 0, iniPath.c_str()) != 0);
     wchar_t urlBuf[512] = {};
@@ -243,7 +250,7 @@ DWORD WINAPI FleetDispatchThread(LPVOID lpParam) {
         uc.lpszUrlPath  = path; uc.dwUrlPathLength  = 1024;
 
         if (WinHttpCrackUrl(p->webhookUrl.c_str(), 0, 0, &uc)) {
-            HINTERNET hSess = WinHttpOpen(L"WheaSentinel/2.2.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+            HINTERNET hSess = WinHttpOpen(L"WheaSentinel/2.3.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             if (hSess) {
                 HINTERNET hConn = WinHttpConnect(hSess, host, uc.nPort, 0);
                 if (hConn) {
@@ -289,7 +296,7 @@ void DispatchFleetAlertAsync(const std::wstring& eventType, const std::wstring& 
 
     char jsonBuf[1280];
     snprintf(jsonBuf, sizeof(jsonBuf),
-        "{\"source\":\"WheaSentinel\",\"version\":\"2.2.1\",\"host\":\"%s\",\"timestamp\":\"%s\","
+        "{\"source\":\"WheaSentinel\",\"version\":\"2.3.0\",\"host\":\"%s\",\"timestamp\":\"%s\","
         "\"event_type\":\"%s\",\"severity\":\"%s\",\"hardware_id\":\"%s\",\"summary\":\"%s\","
         "\"telemetry\":{\"cpu_pkg_c\":%.1f,\"cpu_hotspot_c\":%.1f,\"gpu_c\":%.1f,\"nvme_max_c\":%.1f},"
         "\"content\":\"[WheaSentinel | %s] %s: %s\"}",
@@ -298,7 +305,7 @@ void DispatchFleetAlertAsync(const std::wstring& eventType, const std::wstring& 
 
     // Syslog PRI 10 (auth/kernel facility=1, severity=2 critical)
     char syslogBuf[1024];
-    snprintf(syslogBuf, sizeof(syslogBuf), "<10>%s %s WheaSentinel[2.2.1]: [%s] [%s] %s (CPU=%.1fC, Hot=%.1fC, GPU=%.1fC, NVMe=%.1fC)",
+    snprintf(syslogBuf, sizeof(syslogBuf), "<10>%s %s WheaSentinel[2.3.0]: [%s] [%s] %s (CPU=%.1fC, Hot=%.1fC, GPU=%.1fC, NVMe=%.1fC)",
              isoTs, hostUtf8.c_str(), sevUtf8.c_str(), typeUtf8.c_str(), sumUtf8.c_str(), cpuPkgC, cpuHotC, gpuC, nvmeC);
 
     FleetAlertPayload* payload = new FleetAlertPayload();
@@ -1243,6 +1250,7 @@ std::wstring ComputeSha256Hex(const std::string& utf8Data) {
 #define ID_TRAY_LOG      310
 #define ID_TRAY_EXIT     311
 #define ID_TRAY_SETTINGS 312
+#define ID_TRAY_BUNDLE   313   // v2.3.0: compliance evidence bundle (ZIP)
 
 const COLORREF COL_BG        = RGB(30, 30, 30);
 const COLORREF COL_CARD      = RGB(37, 37, 38);
@@ -1306,10 +1314,14 @@ struct LangPack {
     const wchar_t* trayExit;
     const wchar_t* trayBalloonWheaTitle;
     const wchar_t* trayBalloonTempTitle;
+    const wchar_t* trayBundle;       // v2.3.0
+    const wchar_t* bundleTitle;
+    const wchar_t* bundleDoneFmt;    // path, hours, events, csv rows, sha256
+    const wchar_t* bundleFailMsg;
 };
 
 const LangPack LANG_PT = {
-    L"WheaSentinel — Telemetria, Compliance & Fleet (v2.2.1)",
+    L"WheaSentinel — Telemetria, Compliance & Fleet (v2.3.0)",
     L"MONITOR DE DESEMPENHO",
     L"Sensores: Kernel + GPU",
     L"Sensores: Parcial",
@@ -1354,11 +1366,15 @@ const LangPack LANG_PT = {
     L"Abrir Log de Eventos",
     L"Sair",
     L"WheaSentinel — Alerta de Barramento PCIe!",
-    L"WheaSentinel — Alerta Térmico Crítico!"
+    L"WheaSentinel — Alerta Térmico Crítico!",
+    L"Exportar Pacote de Evid\u00eancias (ZIP)",
+    L"WheaSentinel \u2014 Pacote de Evid\u00eancias",
+    L"Pacote de evid\u00eancias gerado:\n%s\n\nJanela: \u00faltimas %d h\nEventos do sistema: %d\nLinhas de telemetria CSV: %d\n\nSHA-256 do ZIP:\n%s",
+    L"N\u00e3o foi poss\u00edvel gravar o pacote de evid\u00eancias em C:\\tmp."
 };
 
 const LangPack LANG_EN = {
-    L"WheaSentinel — Telemetry, Compliance & Fleet (v2.2.1)",
+    L"WheaSentinel — Telemetry, Compliance & Fleet (v2.3.0)",
     L"PERFORMANCE MONITOR",
     L"Sensors: Kernel + GPU",
     L"Sensors: Partial",
@@ -1403,7 +1419,11 @@ const LangPack LANG_EN = {
     L"Open Event Log",
     L"Exit",
     L"WheaSentinel — PCIe Bus Error Detected!",
-    L"WheaSentinel — Critical Thermal Alert!"
+    L"WheaSentinel — Critical Thermal Alert!",
+    L"Export Evidence Bundle (ZIP)",
+    L"WheaSentinel \u2014 Evidence Bundle",
+    L"Evidence bundle created:\n%s\n\nWindow: last %d h\nSystem events: %d\nCSV telemetry rows: %d\n\nZIP SHA-256:\n%s",
+    L"Could not write the evidence bundle to C:\\tmp."
 };
 
 AppLang g_lang = AppLang::EN;
@@ -2706,10 +2726,8 @@ ULONGLONG LoadWheaRecordId() {
     return id;
 }
 
-void ExportComplianceHtmlReport() {
-    CreateDirectoryW(L"C:\\tmp", NULL);
-    std::wstring filePath = L"C:\\tmp\\WheaSentinel_Compliance_" + GetTimestamp(L"FILE") + L".html";
-
+// Builds the sealed HTML compliance report (shared by the HTML export and the v2.3.0 evidence bundle).
+std::wstring BuildComplianceHtml() {
     wchar_t compName[MAX_COMPUTERNAME_LENGTH + 1] = {};
     DWORD compLen = MAX_COMPUTERNAME_LENGTH + 1;
     GetComputerNameW(compName, &compLen);
@@ -2719,7 +2737,7 @@ void ExportComplianceHtmlReport() {
 
     std::wstring body;
     body += L"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>";
-    body += L"<title>WheaSentinel v2.2.1 — Hardware Telemetry &amp; Compliance Audit Report</title>";
+    body += L"<title>WheaSentinel v2.3.0 — Hardware Telemetry &amp; Compliance Audit Report</title>";
     body += L"<style>body{font-family:'Segoe UI',sans-serif;background:#121212;color:#eaeaea;margin:32px;line-height:1.5}"
             L"h1{color:#4fc3f7;margin-bottom:4px}h2{color:#81d4fa;border-bottom:1px solid #333;padding-bottom:6px;margin-top:26px}"
             L".meta{color:#9e9e9e;font-size:13px;margin-bottom:20px}"
@@ -2731,7 +2749,7 @@ void ExportComplianceHtmlReport() {
             L".sha{font-family:Consolas,monospace;background:#1a1a1a;padding:8px 12px;border:1px solid #333;color:#81d4fa;font-size:12px;margin-top:16px}"
             L".footer{margin-top:28px;font-size:12px;color:#888;border-top:1px solid #2e2e2e;padding-top:12px}</style></head><body>";
 
-    body += L"<h1>WheaSentinel v2.2.1 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
+    body += L"<h1>WheaSentinel v2.3.0 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
     body += L"<div class='meta'>Host: <strong>" + std::wstring(compName) + L"</strong> | Generated: <strong>" + genTs + L"</strong> | Uptime: <strong>" + comp.uptimeStr + L"</strong></div>";
 
     bool compliant = (g_novosWhea == 0 && g_novosCrit == 0);
@@ -2810,6 +2828,13 @@ void ExportComplianceHtmlReport() {
     std::wstring sha256 = ComputeSha256Hex(utf8Body);
     body += L"<div class='sha'><strong>Evidence Integrity Seal (SHA-256):</strong> " + sha256 + L"</div>";
     body += L"<div class='footer'>Developed by Victor Hugo Manata Pontes — M-Labs (Powered by MANATA) in collaboration with Gemini.</div></body></html>";
+    return body;
+}
+
+void ExportComplianceHtmlReport() {
+    CreateDirectoryW(L"C:\\tmp", NULL);
+    std::wstring filePath = L"C:\\tmp\\WheaSentinel_Compliance_" + GetTimestamp(L"FILE") + L".html";
+    std::wstring body = BuildComplianceHtml();
 
     std::string utf8Path = WideToUtf8(filePath);
     std::ofstream out(utf8Path.c_str(), std::ios::binary | std::ios::trunc);
@@ -2818,6 +2843,395 @@ void ExportComplianceHtmlReport() {
         out.close();
         ShellExecuteW(NULL, L"open", filePath.c_str(), NULL, NULL, SW_SHOWNORMAL);
     }
+}
+
+// ============================================================================
+// Compliance Evidence Bundle (v2.3.0)
+// One ZIP with the HTML report, a bundle.json summary, the CSV telemetry slice,
+// the 24h minute history, the filtered System event log and a SHA-256 manifest.
+// The ZIP is written in "stored" mode (no compression) by a small built-in
+// writer, so no zlib / shell COM dependency is needed.
+// ============================================================================
+struct BundleEntry {
+    std::string name;   // path inside the ZIP (UTF-8, forward slashes)
+    std::string data;   // raw bytes
+};
+
+bool ReadFileBytes(const std::wstring& path, std::string& out) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER sz = {};
+    if (!GetFileSizeEx(h, &sz) || sz.QuadPart > 512LL * 1024 * 1024) { CloseHandle(h); return false; }
+    out.assign((size_t)sz.QuadPart, '\0');
+    DWORD total = 0;
+    while (total < (DWORD)sz.QuadPart) {
+        DWORD got = 0;
+        if (!ReadFile(h, &out[total], (DWORD)sz.QuadPart - total, &got, NULL) || got == 0) break;
+        total += got;
+    }
+    CloseHandle(h);
+    out.resize(total);
+    return true;
+}
+
+uint32_t ZipCrc32(const std::string& d) {
+    static uint32_t table[256];
+    static bool init = false;
+    if (!init) {
+        for (uint32_t i = 0; i < 256; ++i) {
+            uint32_t c = i;
+            for (int k = 0; k < 8; ++k) c = (c & 1) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+            table[i] = c;
+        }
+        init = true;
+    }
+    uint32_t crc = 0xFFFFFFFFu;
+    for (unsigned char b : d) crc = table[(crc ^ b) & 0xFF] ^ (crc >> 8);
+    return crc ^ 0xFFFFFFFFu;
+}
+
+static void ZipPut16(std::string& s, uint16_t v) { s += (char)(v & 0xFF); s += (char)(v >> 8); }
+static void ZipPut32(std::string& s, uint32_t v) { for (int i = 0; i < 4; ++i) s += (char)((v >> (8 * i)) & 0xFF); }
+
+bool WriteFileBytes(const std::wstring& path, const std::string& data) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    BOOL ok = WriteFile(h, data.data(), (DWORD)data.size(), &written, NULL);
+    CloseHandle(h);
+    return ok && written == (DWORD)data.size();
+}
+
+// Builds a ZIP in memory (method 0 = stored, UTF-8 names). Returns false if it would need ZIP64.
+bool BuildStoredZip(const std::vector<BundleEntry>& entries, std::string& zip) {
+    SYSTEMTIME st; GetLocalTime(&st);
+    uint16_t dosTime = (uint16_t)((st.wHour << 11) | (st.wMinute << 5) | (st.wSecond / 2));
+    uint16_t dosDate = (uint16_t)(((st.wYear - 1980) << 9) | (st.wMonth << 5) | st.wDay);
+    std::string central;
+    zip.clear();
+    for (const auto& e : entries) {
+        if (e.data.size() >= 0xF0000000ull || zip.size() + e.data.size() >= 0xF0000000ull) return false;
+        uint32_t crc = ZipCrc32(e.data);
+        uint32_t size = (uint32_t)e.data.size();
+        uint32_t offset = (uint32_t)zip.size();
+        ZipPut32(zip, 0x04034B50); ZipPut16(zip, 20); ZipPut16(zip, 0x0800); ZipPut16(zip, 0);
+        ZipPut16(zip, dosTime); ZipPut16(zip, dosDate); ZipPut32(zip, crc); ZipPut32(zip, size); ZipPut32(zip, size);
+        ZipPut16(zip, (uint16_t)e.name.size()); ZipPut16(zip, 0);
+        zip += e.name;
+        zip += e.data;
+
+        ZipPut32(central, 0x02014B50); ZipPut16(central, 20); ZipPut16(central, 20); ZipPut16(central, 0x0800); ZipPut16(central, 0);
+        ZipPut16(central, dosTime); ZipPut16(central, dosDate); ZipPut32(central, crc); ZipPut32(central, size); ZipPut32(central, size);
+        ZipPut16(central, (uint16_t)e.name.size()); ZipPut16(central, 0); ZipPut16(central, 0); ZipPut16(central, 0); ZipPut16(central, 0);
+        ZipPut32(central, 0); ZipPut32(central, offset);
+        central += e.name;
+    }
+    uint32_t cdOffset = (uint32_t)zip.size();
+    zip += central;
+    ZipPut32(zip, 0x06054B50); ZipPut16(zip, 0); ZipPut16(zip, 0);
+    ZipPut16(zip, (uint16_t)entries.size()); ZipPut16(zip, (uint16_t)entries.size());
+    ZipPut32(zip, (uint32_t)central.size()); ZipPut32(zip, cdOffset); ZipPut16(zip, 0);
+    return true;
+}
+
+// Value of attribute `attr` on the first <tag ...> element of an event XML (EvtRender uses single quotes).
+std::wstring EvtXmlAttr(const std::wstring& xml, const std::wstring& tag, const std::wstring& attr) {
+    size_t p = xml.find(L"<" + tag);
+    if (p == std::wstring::npos) return L"";
+    size_t close = xml.find(L'>', p);
+    size_t a = xml.find(attr + L"=", p);
+    if (a == std::wstring::npos || a > close) return L"";
+    a += attr.size() + 1;
+    if (a >= xml.size()) return L"";
+    wchar_t q = xml[a];
+    size_t b = xml.find(q, a + 1);
+    return (b == std::wstring::npos) ? L"" : xml.substr(a + 1, b - a - 1);
+}
+
+// Inner text of the first <tag>...</tag> (attributes on the opening tag are allowed).
+std::wstring EvtXmlText(const std::wstring& xml, const std::wstring& tag) {
+    size_t p = xml.find(L"<" + tag);
+    while (p != std::wstring::npos) {
+        wchar_t nx = (p + 1 + tag.size() < xml.size()) ? xml[p + 1 + tag.size()] : L'\0';
+        if (nx == L'>' || nx == L' ') break;
+        p = xml.find(L"<" + tag, p + 1);
+    }
+    if (p == std::wstring::npos) return L"";
+    size_t s = xml.find(L'>', p);
+    if (s == std::wstring::npos || xml[s - 1] == L'/') return L"";
+    size_t e = xml.find(L"</" + tag + L">", s);
+    return (e == std::wstring::npos) ? L"" : xml.substr(s + 1, e - s - 1);
+}
+
+std::string JsonStr(const std::wstring& w) { return "\"" + JsonEscape(WideToUtf8(w)) + "\""; }
+
+std::wstring LocalTimeMinusHours(int hours) {
+    FILETIME ft; GetSystemTimeAsFileTime(&ft);
+    ULARGE_INTEGER u; u.LowPart = ft.dwLowDateTime; u.HighPart = ft.dwHighDateTime;
+    u.QuadPart -= (ULONGLONG)hours * 3600ULL * 10000000ULL;
+    ft.dwLowDateTime = u.LowPart; ft.dwHighDateTime = u.HighPart;
+    FILETIME lft; FileTimeToLocalFileTime(&ft, &lft);
+    SYSTEMTIME st; FileTimeToSystemTime(&lft, &st);
+    wchar_t buf[32];
+    swprintf_s(buf, L"%04d-%02d-%02d %02d:%02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    return buf;
+}
+
+int YmdFromTimestamp(const std::wstring& ts) {  // "YYYY-MM-DD ..." -> YYYYMMDD
+    if (ts.size() < 10) return 0;
+    return _wtoi(ts.substr(0, 4).c_str()) * 10000 + _wtoi(ts.substr(5, 2).c_str()) * 100 + _wtoi(ts.substr(8, 2).c_str());
+}
+
+std::wstring UtcIsoNow() {
+    SYSTEMTIME st; GetSystemTime(&st);
+    wchar_t buf[32];
+    swprintf_s(buf, L"%04d-%02d-%02dT%02d:%02d:%02dZ", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    return buf;
+}
+
+struct BundleEventRow {
+    std::wstring time, provider, level, device, venDev;
+    unsigned long long recordId = 0;
+    int eventId = 0;
+    bool ignored = false;
+};
+
+// Filtered System log for the window: every WHEA-Logger event, Kernel-Power 41,
+// BugCheck 1001 and any Level 1 (critical) event. Returns <Events> XML (UTF-8).
+std::string CollectFilteredEventLog(int hours, std::vector<BundleEventRow>& rows) {
+    wchar_t query[640];
+    swprintf_s(query,
+        L"*[System[(Provider[@Name='Microsoft-Windows-WHEA-Logger'] or "
+        L"(Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41) or "
+        L"(Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001) or Level=1) "
+        L"and TimeCreated[timediff(@SystemTime) <= %llu]]]",
+        (unsigned long long)hours * 3600000ULL);
+    std::string out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<Events>\r\n";
+    EVT_HANDLE hq = EvtQuery(NULL, L"System", query, EvtQueryChannelPath | EvtQueryForwardDirection);
+    if (!hq) {
+        char note[96];
+        snprintf(note, sizeof(note), "<!-- EvtQuery failed: Win32 error %lu -->\r\n", GetLastError());
+        return out + note + "</Events>\r\n";
+    }
+    const size_t MAX_EVENTS = 5000;
+    EVT_HANDLE batch[64];
+    DWORD got = 0;
+    while (rows.size() < MAX_EVENTS && EvtNext(hq, 64, batch, 2000, 0, &got)) {
+        for (DWORD i = 0; i < got; ++i) {
+            DWORD used = 0, props = 0;
+            EvtRender(NULL, batch[i], EvtRenderEventXml, 0, NULL, &used, &props);
+            std::vector<wchar_t> buf(used / sizeof(wchar_t) + 1, 0);
+            if (rows.size() < MAX_EVENTS && EvtRender(NULL, batch[i], EvtRenderEventXml, used, buf.data(), &used, &props)) {
+                std::wstring xml(buf.data());
+                out += WideToUtf8(xml) + "\r\n";
+                BundleEventRow r;
+                r.provider = EvtXmlAttr(xml, L"Provider", L"Name");
+                r.eventId  = _wtoi(EvtXmlText(xml, L"EventID").c_str());
+                r.level    = EvtXmlText(xml, L"Level");
+                r.time     = EvtXmlAttr(xml, L"TimeCreated", L"SystemTime");
+                r.recordId = wcstoull(EvtXmlText(xml, L"EventRecordID").c_str(), NULL, 10);
+                if (r.provider == L"Microsoft-Windows-WHEA-Logger" && r.eventId == 17) {
+                    WheaDeviceInfo dev = ExtractWheaPciDevice(xml);
+                    r.venDev  = dev.venDevTag;
+                    r.device  = dev.friendlyName;
+                    r.ignored = !dev.venDevTag.empty() && IsWheaDeviceIgnored(dev.venDevTag);
+                }
+                rows.push_back(r);
+            }
+            EvtClose(batch[i]);
+        }
+    }
+    EvtClose(hq);
+    if (rows.size() >= MAX_EVENTS) out += "<!-- truncated at 5000 events -->\r\n";
+    return out + "</Events>\r\n";
+}
+
+void ExportComplianceBundle(HWND owner) {
+    HCURSOR oldCur = SetCursor(LoadCursor(NULL, IDC_WAIT));
+    CreateDirectoryW(L"C:\\tmp", NULL);
+
+    wchar_t compName[MAX_COMPUTERNAME_LENGTH + 1] = {};
+    DWORD compLen = MAX_COMPUTERNAME_LENGTH + 1;
+    GetComputerNameW(compName, &compLen);
+    const int hours = g_cfg.bundleHours;
+    const std::wstring fileTs   = GetTimestamp(L"FILE");
+    const std::wstring genLocal = GetTimestamp(L"FULL");
+    const std::wstring genUtc   = UtcIsoNow();
+    const std::wstring fromTs   = LocalTimeMinusHours(hours);
+    const std::wstring zipPath  = L"C:\\tmp\\WheaSentinel_Evidence_" + std::wstring(compName) + L"_" + fileTs + L".zip";
+
+    std::vector<BundleEntry> entries;
+
+    // 1. HTML compliance report (carries its own SHA-256 seal)
+    entries.push_back({ "compliance_report.html", WideToUtf8(BuildComplianceHtml()) });
+
+    // 2. CSV telemetry slice (rows inside the window, from the daily telemetry files)
+    std::string slice;
+    int sliceRows = 0;
+    std::vector<std::string> csvSources;
+    const std::string cutoff = WideToUtf8(fromTs);
+    SYSTEMTIME nowSt;
+    const int todayYmd = TodayYmd(nowSt);
+    const int firstYmd = YmdFromTimestamp(fromTs);
+    std::vector<int> days;
+    for (int d = firstYmd; d != 0 && d <= todayYmd && days.size() < 16; d = ShiftYmd(d, 1)) days.push_back(d);
+    for (int d : days) {
+        wchar_t p[96];
+        swprintf_s(p, L"C:\\tmp\\WheaSentinel_Telemetry_%08d.csv", d);
+        std::string raw;
+        if (!ReadFileBytes(p, raw)) continue;
+        csvSources.push_back(WideToUtf8(p));
+        size_t pos = 0;
+        bool first = true;
+        while (pos < raw.size()) {
+            size_t nl = raw.find('\n', pos);
+            std::string line = raw.substr(pos, (nl == std::string::npos ? raw.size() : nl) - pos);
+            pos = (nl == std::string::npos) ? raw.size() : nl + 1;
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line.empty()) continue;
+            if (first) { first = false; if (slice.empty()) slice = line + "\r\n"; continue; }
+            if (line.compare(0, 19, cutoff) >= 0) { slice += line + "\r\n"; ++sliceRows; }
+        }
+    }
+    if (slice.empty()) {
+        slice = "Timestamp,CPU_Load_Pct,CPU_Pkg_Temp_C,CPU_Hotspot_Core,CPU_Hotspot_Temp_C,GPU0_Load_Pct,GPU1_Load_Pct,"
+                "Discrete_GPU_Temp_C,NVMe_Max_Temp_C,RAM_Used_GB,WHEA_Errors,Critical_Errors\r\n";
+    }
+    entries.push_back({ "telemetry_slice.csv", slice });
+
+    // 3. 24h minute history (whole day files that overlap the window)
+    std::vector<std::string> histFiles;
+    for (int d : days) {
+        std::string raw;
+        if (!ReadFileBytes(HistoryCsvPath(d), raw)) continue;
+        char nm[64];
+        snprintf(nm, sizeof(nm), "history/WheaSentinel_History_%08d.csv", d);
+        entries.push_back({ nm, raw });
+        histFiles.push_back(nm);
+    }
+
+    // 4. Filtered Windows System event log
+    std::vector<BundleEventRow> evRows;
+    entries.push_back({ "event_log.xml", CollectFilteredEventLog(hours, evRows) });
+
+    // 5. Local context: app event log and the PCIe ignore list
+    std::string extra;
+    if (ReadFileBytes(LOG_PATH, extra)) entries.push_back({ "app_event_log.txt", extra });
+    extra.clear();
+    if (ReadFileBytes(L"C:\\tmp\\whea_ignore.txt", extra)) entries.push_back({ "whea_ignore.txt", extra });
+
+    // 6. bundle.json: machine-readable summary + per-file hashes
+    ComplianceSnapshot comp = CollectComplianceInfo();
+    int wheaTotal = 0, whea17 = 0, whea17Ignored = 0, kp41 = 0, bugcheck = 0, level1 = 0;
+    for (const auto& r : evRows) {
+        if (r.provider == L"Microsoft-Windows-WHEA-Logger") {
+            ++wheaTotal;
+            if (r.eventId == 17) { ++whea17; if (r.ignored) ++whea17Ignored; }
+        }
+        if (r.provider == L"Microsoft-Windows-Kernel-Power" && r.eventId == 41) ++kp41;
+        if (r.eventId == 1001 && r.provider == L"Microsoft-Windows-WER-SystemErrorReporting") ++bugcheck;
+        if (r.level == L"1") ++level1;
+    }
+    bool compliant = (whea17 - whea17Ignored == 0 && kp41 == 0 && bugcheck == 0 && level1 == 0);
+
+    std::string j = "{\r\n";
+    j += "  \"schema\": \"wheasentinel.evidence-bundle/1\",\r\n";
+    j += "  \"generator\": \"WheaSentinel 2.3.0\",\r\n";
+    j += "  \"host\": " + JsonStr(compName) + ",\r\n";
+    j += "  \"generated_local\": " + JsonStr(genLocal) + ",\r\n";
+    j += "  \"generated_utc\": " + JsonStr(genUtc) + ",\r\n";
+    j += "  \"window\": { \"hours\": " + std::to_string(hours) + ", \"from_local\": " + JsonStr(fromTs) + ", \"to_local\": " + JsonStr(genLocal) + " },\r\n";
+    j += "  \"status\": " + std::string(compliant ? "\"COMPLIANT\"" : "\"ATTENTION_REQUIRED\"") + ",\r\n";
+    j += "  \"system\": {\r\n";
+    j += "    \"os\": " + JsonStr(comp.osBuild) + ",\r\n";
+    j += "    \"board\": " + JsonStr(comp.boardVendor + L" " + comp.boardProduct) + ",\r\n";
+    j += "    \"bios\": " + JsonStr(comp.biosVersion) + ",\r\n";
+    j += "    \"secure_boot\": " + JsonStr(comp.secureBootStatus) + ",\r\n";
+    j += "    \"uptime\": " + JsonStr(comp.uptimeStr) + ",\r\n";
+    j += "    \"cpu\": " + JsonStr(g_cpuBrandStr) + ",\r\n";
+    j += "    \"cpu_physical_cores\": " + std::to_string(g_cpuCores.size()) + ",\r\n";
+    char num[96];
+    snprintf(num, sizeof(num), "%.1f", g_ramTotalGB);
+    j += "    \"ram_total_gb\": " + std::string(num) + ",\r\n";
+    j += "    \"gpus\": [";
+    for (size_t i = 0; i < g_gpus.size(); ++i) j += (i ? ", " : "") + JsonStr(g_gpus[i].fullName);
+    j += "]\r\n  },\r\n";
+    snprintf(num, sizeof(num), "{ \"cpu_c\": %.0f, \"gpu_c\": %.0f, \"nvme_c\": %.0f }", g_cfg.cpuAlertC, g_cfg.gpuAlertC, g_cfg.nvmeAlertC);
+    j += "  \"thresholds\": " + std::string(num) + ",\r\n";
+    j += "  \"session\": { \"whea_unignored\": " + std::to_string(g_novosWhea) + ", \"critical\": " + std::to_string(g_novosCrit) + " },\r\n";
+    j += "  \"telemetry\": { \"csv_logging_enabled\": " + std::string(g_cfg.enableCsvLog ? "true" : "false") +
+         ", \"rows\": " + std::to_string(sliceRows) + ", \"sources\": [";
+    for (size_t i = 0; i < csvSources.size(); ++i) j += (i ? ", " : "") + ("\"" + JsonEscape(csvSources[i]) + "\"");
+    j += "], \"history_files\": [";
+    for (size_t i = 0; i < histFiles.size(); ++i) j += (i ? ", " : "") + ("\"" + histFiles[i] + "\"");
+    j += "] },\r\n";
+    j += "  \"events_summary\": { \"total\": " + std::to_string(evRows.size()) +
+         ", \"whea_logger\": " + std::to_string(wheaTotal) +
+         ", \"whea_id17\": " + std::to_string(whea17) +
+         ", \"whea_id17_ignored\": " + std::to_string(whea17Ignored) +
+         ", \"kernel_power_41\": " + std::to_string(kp41) +
+         ", \"bugcheck_1001\": " + std::to_string(bugcheck) +
+         ", \"level1_critical\": " + std::to_string(level1) + " },\r\n";
+    j += "  \"events\": [";
+    for (size_t i = 0; i < evRows.size(); ++i) {
+        const auto& r = evRows[i];
+        j += (i ? ",\r\n    " : "\r\n    ");
+        j += "{ \"time_utc\": " + JsonStr(r.time) + ", \"record_id\": " + std::to_string(r.recordId) +
+             ", \"provider\": " + JsonStr(r.provider) + ", \"event_id\": " + std::to_string(r.eventId) +
+             ", \"level\": " + JsonStr(r.level);
+        if (!r.venDev.empty() || !r.device.empty())
+            j += ", \"pcie_device\": " + JsonStr(r.venDev) + ", \"device_name\": " + JsonStr(r.device) +
+                 ", \"ignored\": " + std::string(r.ignored ? "true" : "false");
+        j += " }";
+    }
+    j += evRows.empty() ? "],\r\n" : "\r\n  ],\r\n";
+    j += "  \"files\": [";
+    for (size_t i = 0; i < entries.size(); ++i) {
+        j += (i ? ",\r\n    " : "\r\n    ");
+        j += "{ \"name\": \"" + JsonEscape(entries[i].name) + "\", \"bytes\": " + std::to_string(entries[i].data.size()) +
+             ", \"sha256\": \"" + WideToUtf8(ComputeSha256Hex(entries[i].data)) + "\" }";
+    }
+    j += "\r\n  ],\r\n";
+    j += "  \"credits\": \"Victor Hugo Manata Pontes \\u2014 M-Labs (Powered by MANATA)\"\r\n}\r\n";
+    entries.push_back({ "bundle.json", j });
+
+    // 7. SHA-256 manifest (sha256sum format) over every file in the bundle
+    std::string sums;
+    for (const auto& e : entries) sums += WideToUtf8(ComputeSha256Hex(e.data)) + "  " + e.name + "\n";
+    entries.push_back({ "SHA256SUMS.txt", sums });
+
+    std::string zipBytes;
+    bool ok = BuildStoredZip(entries, zipBytes) && WriteFileBytes(zipPath, zipBytes);
+    std::wstring zipSha;
+    if (ok) {
+        zipSha = ComputeSha256Hex(zipBytes);
+        size_t slash = zipPath.find_last_of(L'\\');
+        WriteFileBytes(zipPath + L".sha256", WideToUtf8(zipSha) + "  " + WideToUtf8(zipPath.substr(slash + 1)) + "\n");
+    }
+    SetCursor(oldCur);
+
+    if (!ok) {
+        MessageBoxW(owner, L().bundleFailMsg, L().bundleTitle, MB_OK | MB_ICONERROR);
+        return;
+    }
+    AppendLog(L"[" + genLocal + L"] [BUNDLE] " + zipPath + L" SHA-256 " + zipSha);
+    wchar_t msg[1024];
+    swprintf_s(msg, L().bundleDoneFmt, zipPath.c_str(), hours, (int)evRows.size(), sliceRows, zipSha.c_str());
+    MessageBoxW(owner, msg, L().bundleTitle, MB_OK | MB_ICONINFORMATION);
+    std::wstring sel = L"/select,\"" + zipPath + L"\"";
+    ShellExecuteW(NULL, L"open", L"explorer.exe", sel.c_str(), NULL, SW_SHOWNORMAL);
+}
+
+// Panel "Compliance" button: choose the HTML report or the evidence bundle.
+void ShowExportMenu(HWND hwnd) {
+    RECT rc = {};
+    GetWindowRect(g_btnExport, &rc);
+    HMENU m = CreatePopupMenu();
+    AppendMenuW(m, MF_STRING, ID_TRAY_EXPORT, L().trayExport);
+    AppendMenuW(m, MF_STRING, ID_TRAY_BUNDLE, L().trayBundle);
+    TrackPopupMenu(m, TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON, rc.left, rc.top, 0, hwnd, NULL);
+    DestroyMenu(m);
 }
 
 void UpdateCpuAndRam() {
@@ -3345,6 +3759,7 @@ void ShowTrayContextMenu(HWND hwnd) {
         AppendMenuW(hMenu, MF_STRING, ID_TRAY_IGNORE, ignBuf);
     }
     AppendMenuW(hMenu, MF_STRING, ID_TRAY_EXPORT,    L().trayExport);
+    AppendMenuW(hMenu, MF_STRING, ID_TRAY_BUNDLE,    L().trayBundle);
     AppendMenuW(hMenu, MF_STRING, ID_TRAY_TESTFLEET, L().trayTestFleet);
     AppendMenuW(hMenu, MF_STRING, ID_TRAY_SETTINGS,  L().traySettings);
     AppendMenuW(hMenu, MF_STRING, ID_TRAY_CONFIG,    L().trayConfig);
@@ -3382,6 +3797,7 @@ void ShowTrayContextMenu(HWND hwnd) {
 #define IDC_SET_HOST        1016
 #define IDC_SET_PORT        1017
 #define IDC_SET_CHARTS      1018
+#define IDC_SET_BUNDLEH     1019
 #define IDC_SET_OPENINI     1102
 
 struct SettingsText {
@@ -3403,6 +3819,7 @@ struct SettingsText {
     const wchar_t* grpTelemetry;
     const wchar_t* chkCsv;
     const wchar_t* lblCsvInt;
+    const wchar_t* lblBundleH;
     const wchar_t* grpFleet;
     const wchar_t* chkWebhook;
     const wchar_t* lblUrl;
@@ -3419,7 +3836,7 @@ struct SettingsText {
 };
 
 const SettingsText SETTINGS_PT = {
-    L"Configura\u00e7\u00f5es \u2014 WheaSentinel v2.2.1",
+    L"Configura\u00e7\u00f5es \u2014 WheaSentinel v2.3.0",
     L"Limiares e Leitura [Thresholds]",
     L"Intervalo de leitura (ms, 500\u201310000)",
     L"Alerta de CPU (\u00b0C, 50\u2013115)",
@@ -3437,6 +3854,7 @@ const SettingsText SETTINGS_PT = {
     L"Telemetria [Telemetry]",
     L"Grava\u00e7\u00e3o cont\u00ednua em CSV",
     L"Intervalo do CSV (s, 1\u20133600)",
+    L"Janela do pacote de evid\u00eancias (h, 1\u2013168)",
     L"Encaminhamento para Frotas [Fleet]",
     L"Enviar Webhook JSON (HTTP / HTTPS)",
     L"URL:",
@@ -3453,7 +3871,7 @@ const SettingsText SETTINGS_PT = {
 };
 
 const SettingsText SETTINGS_EN = {
-    L"Settings \u2014 WheaSentinel v2.2.1",
+    L"Settings \u2014 WheaSentinel v2.3.0",
     L"Thresholds & Polling [Thresholds]",
     L"Polling interval (ms, 500\u201310000)",
     L"CPU alert (\u00b0C, 50\u2013115)",
@@ -3471,6 +3889,7 @@ const SettingsText SETTINGS_EN = {
     L"Telemetry [Telemetry]",
     L"Continuous CSV telemetry log",
     L"CSV interval (s, 1\u20133600)",
+    L"Evidence bundle window (h, 1\u2013168)",
     L"Fleet Forwarding [Fleet]",
     L"Send JSON Webhook (HTTP / HTTPS)",
     L"URL:",
@@ -3559,6 +3978,7 @@ bool SaveSettingsFromModal(HWND dlg) {
     nc.enableTrayBalloons = IsChecked(dlg, IDC_SET_BALLOONS);
     nc.enableCsvLog   = IsChecked(dlg, IDC_SET_CSV);
     nc.csvIntervalSec = GetCtrlInt(dlg, IDC_SET_CSVINT, 5, 1, 3600);
+    nc.bundleHours    = GetCtrlInt(dlg, IDC_SET_BUNDLEH, 24, 1, 168);
     nc.enableWebhook  = IsChecked(dlg, IDC_SET_WEBHOOK);
     nc.webhookUrl     = GetCtrlText(dlg, IDC_SET_URL);
     nc.enableSyslog   = IsChecked(dlg, IDC_SET_SYSLOG);
@@ -3598,6 +4018,7 @@ bool SaveSettingsFromModal(HWND dlg) {
     WriteIniInt(L"Alerts", L"EnableTrayBalloons", nc.enableTrayBalloons ? 1 : 0, ini);
     WriteIniInt(L"Telemetry", L"EnableCsvLog",   nc.enableCsvLog ? 1 : 0, ini);
     WriteIniInt(L"Telemetry", L"CsvIntervalSec", nc.csvIntervalSec, ini);
+    WriteIniInt(L"Compliance", L"BundleHours",   nc.bundleHours, ini);
     WriteIniInt(L"Fleet", L"EnableWebhook", nc.enableWebhook ? 1 : 0, ini);
     WritePrivateProfileStringW(L"Fleet", L"WebhookUrl", nc.webhookUrl.c_str(), ini.c_str());
     WriteIniInt(L"Fleet", L"EnableSyslog", nc.enableSyslog ? 1 : 0, ini);
@@ -3653,11 +4074,13 @@ void BuildSettingsControls(HWND dlg) {
     y += 84;
 
     // [Telemetry]
-    AddSetCtrl(dlg, L"BUTTON", t.grpTelemetry, BS_GROUPBOX, GX, y, GW, 80, -1);
+    AddSetCtrl(dlg, L"BUTTON", t.grpTelemetry, BS_GROUPBOX, GX, y, GW, 108, -1);
     AddSetCtrl(dlg, L"BUTTON", t.chkCsv, CHK, LX, y + 22, 380, 22, IDC_SET_CSV);
     AddSetCtrl(dlg, L"STATIC", t.lblCsvInt, 0, LX, y + 52, LW, 20, -1);
     AddSetCtrl(dlg, L"EDIT",   L"", NUM, EX, y + 50, EW, RH, IDC_SET_CSVINT, WS_EX_CLIENTEDGE);
-    y += 88;
+    AddSetCtrl(dlg, L"STATIC", t.lblBundleH, 0, LX, y + 80, LW, 20, -1);
+    AddSetCtrl(dlg, L"EDIT",   L"", NUM, EX, y + 78, EW, RH, IDC_SET_BUNDLEH, WS_EX_CLIENTEDGE);
+    y += 116;
 
     // [Fleet]
     AddSetCtrl(dlg, L"BUTTON", t.grpFleet, BS_GROUPBOX, GX, y, GW, 136, -1);
@@ -3697,6 +4120,7 @@ void BuildSettingsControls(HWND dlg) {
     CheckDlgButton(dlg, IDC_SET_BALLOONS, g_cfg.enableTrayBalloons ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(dlg, IDC_SET_CSV,      g_cfg.enableCsvLog ? BST_CHECKED : BST_UNCHECKED);
     SetCtrlInt(dlg, IDC_SET_CSVINT, g_cfg.csvIntervalSec);
+    SetCtrlInt(dlg, IDC_SET_BUNDLEH, g_cfg.bundleHours);
     CheckDlgButton(dlg, IDC_SET_WEBHOOK,  g_cfg.enableWebhook ? BST_CHECKED : BST_UNCHECKED);
     SetDlgItemTextW(dlg, IDC_SET_URL, g_cfg.webhookUrl.c_str());
     CheckDlgButton(dlg, IDC_SET_SYSLOG,   g_cfg.enableSyslog ? BST_CHECKED : BST_UNCHECKED);
@@ -3789,7 +4213,7 @@ void ShowSettingsModal(HWND owner) {
 
     const DWORD style   = WS_POPUP | WS_CAPTION | WS_SYSMENU;
     const DWORD exStyle = WS_EX_DLGMODALFRAME | WS_EX_TOPMOST | WS_EX_CONTROLPARENT;
-    RECT rc = { 0, 0, 440, 700 };
+    RECT rc = { 0, 0, 440, 728 };
     AdjustWindowRectEx(&rc, style, FALSE, exStyle);
     int w = rc.right - rc.left, h = rc.bottom - rc.top;
 
@@ -3871,14 +4295,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     InvalidateRect(hwnd, NULL, FALSE);
                     break;
                 case ID_BTN_EXPORT:
+                    ShowExportMenu(hwnd);
+                    break;
                 case ID_TRAY_EXPORT:
                     ExportComplianceHtmlReport();
+                    break;
+                case ID_TRAY_BUNDLE:
+                    ExportComplianceBundle(hwnd);
                     break;
                 case ID_TRAY_TESTFLEET: {
                     double maxNv = 0.0;
                     for (const auto& d : g_nvmeDrives) if (d.online && d.currentC > maxNv) maxNv = d.currentC;
                     DispatchFleetAlertAsync(L"FLEET_TEST_PING", L"INFO",
-                                            L"WheaSentinel v2.2.1 connectivity test alert",
+                                            L"WheaSentinel v2.3.0 connectivity test alert",
                                             L"TEST_OK", g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current, maxNv);
                     break;
                 }

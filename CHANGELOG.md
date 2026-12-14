@@ -2,6 +2,16 @@
 
 All notable changes to **WheaSentinel** are documented in this file.
 
+## [v2.3.0] - 2026-12-14
+### Added
+- **Compliance evidence bundle (ZIP / JSON):** **Export Evidence Bundle (ZIP)** (menu of the panel's **Compliance** button, and System Tray) writes `C:\tmp\WheaSentinel_Evidence_<HOST>_YYYYMMDD_HHMMSS.zip` with the sealed HTML compliance report, `bundle.json` (schema `wheasentinel.evidence-bundle/1`: host, window, `COMPLIANT` / `ATTENTION_REQUIRED` status, system identity, thresholds, event counts and list, per-file size and SHA-256), the CSV telemetry slice, the per-minute history of each day in the window, the filtered System event log (`event_log.xml`: WHEA-Logger, Kernel-Power 41, BugCheck 1001, Level 1), the app event log, the PCIe ignore list, and a `SHA256SUMS.txt` manifest.
+- The ZIP SHA-256 is shown when the export ends, logged to `historico_erros.log` and saved to a `.zip.sha256` sidecar; Explorer opens with the bundle selected.
+- **`[Compliance] BundleHours`** (default 24, 1–168) sets the window; it is also in the Settings modal (Telemetry group).
+
+### Changed
+- The panel's **Compliance** button now opens a small menu: **Export Compliance Report (HTML)** or **Export Evidence Bundle (ZIP)**. The HTML report is built by the shared `BuildComplianceHtml()`.
+- Version strings bumped to `2.3.0`. See ADR-013 (EN / PT-BR).
+
 ## [v2.2.1] - 2026-12-09
 ### Fixed
 - **`libwinpthread-1.dll` not found on launch:** the release `WheaSentinel.exe` built by CI since the v2.1.0 history writer was linked only with `-static-libgcc -static-libstdc++`, so the MSYS2 UCRT64 toolchain left a dynamic import of `libwinpthread-1.dll`, which is not shipped. On a clean PC the app failed to start right after installation. The app is now linked with `-static`, like the installer, and needs no MinGW runtime DLL.
