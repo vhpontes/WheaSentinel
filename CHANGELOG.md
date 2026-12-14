@@ -2,6 +2,16 @@
 
 All notable changes to **WheaSentinel** are documented in this file.
 
+## [v2.4.0] - 2026-12-14
+### Added
+- **Compliance evidence bundle (ZIP / JSON):** **Export Evidence Bundle (ZIP)** (menu of the panel's **Compliance** button, and System Tray) writes `C:\tmp\WheaSentinel_Evidence_<HOST>_YYYYMMDD_HHMMSS.zip` with the sealed HTML compliance report, `bundle.json` (schema `wheasentinel.evidence-bundle/1`: host, window, `COMPLIANT` / `ATTENTION_REQUIRED` status, system identity, thresholds, event counts and list, per-file size and SHA-256), the CSV telemetry slice, the per-minute history and the daily event log of each day in the window, the filtered Windows System event log (`event_log.xml`: WHEA-Logger, Kernel-Power 41, BugCheck 1001, Level 1), the PCIe ignore list, and a `SHA256SUMS.txt` manifest.
+- The ZIP SHA-256 is shown when the export ends, recorded in the daily event log (`REPORT`) and saved to a `.zip.sha256` sidecar; Explorer opens with the bundle selected.
+- **`[Compliance] BundleHours`** (default 24, 1–168) sets the window; it is also in the Settings modal (Telemetry group).
+
+### Changed
+- The panel's **Compliance** button now opens a small menu: **Export Compliance Report (HTML)** or **Export Evidence Bundle (ZIP)**. The HTML report is built by the shared `BuildComplianceHtml()`.
+- Version strings bumped to `2.4.0`. See ADR-014 (EN / PT-BR).
+
 ## [v2.3.0] - 2026-12-14
 ### Added
 - **Daily event log:** one append-only file per day, `C:\tmp\WheaSentinel_Events_YYYYMMDD.log`, line format `YYYY-MM-DD HH:MM:SS | LEVEL | TYPE | message`. Records app start / close / Windows shutdown, WHEA ID 17 (ignored devices as INFO), Windows Level 1 events with provider and Event ID, thermal threshold crossings and recoveries (duration, peaks), Intel PROCHOT start / end, Clear, ignore device, Settings / config changes, fleet test and Compliance export (with its SHA-256). See ADR-013.
