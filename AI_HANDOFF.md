@@ -1,4 +1,4 @@
-# AI Handoff Guide — WheaSentinel (v2.2.1)
+# AI Handoff Guide — WheaSentinel (v2.3.0)
 
 > Short version. The full context guide is **[ai_agent_handoff_context_guide.md](ai_agent_handoff_context_guide.md)**.
 
@@ -6,7 +6,7 @@
 **WheaSentinel** (`vhpontes/WheaSentinel`) is a native C++17 / Win32 hardware telemetry monitor, PCIe WHEA-Logger Event ID 17 and AER auditor, continuous CSV recorder, borderless click-through OSD overlay, fleet alert forwarder, and SHA-256 signed HTML Compliance report generator for Windows 10/11 (x64).
 
 ## Core Architecture & Source Files
-- `WheaSentinel.cpp`: Main application (v2.2.1) in a single file:
+- `WheaSentinel.cpp`: Main application (v2.3.0) in a single file:
   - universal CPU telemetry via **PawnIO** (`IntelMSR.bin` per-core P-Core / E-Core, `RyzenSMU.bin` SMU / CCDs);
   - GPU monitoring via DXGI + PDH + AMD ADL (`atiadlxx.dll`) / NVIDIA NVML (`nvml.dll`);
   - NVMe S.M.A.R.T. temperature via `GENERIC_READ` storage IOCTL (`\\.\PhysicalDrive0..7`);
@@ -16,12 +16,13 @@
   - SHA-256 HTML Compliance report (`bcrypt.dll`);
   - native Win32 **Settings modal** (`SettingsWndProc`, `ShowSettingsModal`, `SaveSettingsFromModal`, `ApplyRuntimeConfig`);
   - **24h day charts** (`RecordDayHistory`, `DrawDayChart`, history CSV `C:\tmp\WheaSentinel_History_YYYYMMDD.csv`) and Intel PROCHOT / throttling flag (`g_cpuThrottling`), see ADR-011;
+  - **daily event log** (`LogEvent`, `LogEventAt`, `PurgeOldEventLogs`, files `C:\tmp\WheaSentinel_Events_YYYYMMDD.log`, `[Logs] RetentionDays` / `ReportDays`) with start-up catch-up of WHEA / Level 1 events raised while the app was closed, and the Compliance report **Event Log** tab (`BuildEventLogDaysScript`, `LOG_TAB_CSS` / `LOG_TAB_HTML` / `LOG_TAB_JS`), see ADR-013;
   - **expanded chart window** (`ShowChartDetail`, `ChartWndProc`, `PaintChartWindow`): click-to-expand, hover read-out, zoom / pan, previous days, see ADR-012.
 - `installer.cpp`, `installer.rc` & `installer.manifest`: bilingual (PT-BR / EN) elevated installer (`WheaSentinel_AutoStart`) with `GetUserDefaultUILanguage()` detection, `/pt`, `/en` and `/quiet` flags, `\uXXXX` Unicode escapes, native Start Menu / Desktop shortcuts, Programs and Features entry, and a self-copy `uninstall.exe` (`/uninstall`). Build with `-lole32 -luuid`.
 
 ## Bilingual Documentation Map
-- **English (EN):** `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `docs/adr/README.md`, `docs/adr/ADR-001` through `ADR-012`.
-- **Portuguese (PT-BR):** `README.pt-BR.md`, `ROADMAP.pt-BR.md`, `docs/pt-BR/adr/README.md`, `docs/pt-BR/adr/ADR-001` through `ADR-012`.
+- **English (EN):** `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `docs/adr/README.md`, `docs/adr/ADR-001` through `ADR-013`.
+- **Portuguese (PT-BR):** `README.pt-BR.md`, `ROADMAP.pt-BR.md`, `docs/pt-BR/adr/README.md`, `docs/pt-BR/adr/ADR-001` through `ADR-013`.
 
 ## Build Command (MinGW-w64)
 ```powershell

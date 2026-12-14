@@ -17,7 +17,8 @@
 - [x] **v2.1.0 — Gráficos de 24h e Marcas de Throttling Térmico:** Gráfico de 0h a 24h abaixo de cada item monitorado (média e pico por minuto, limiar de alerta, marcas de WHEA / crítico / PROCHOT) com histórico diário em CSV que sobrevive a reinícios.
 - [x] **v2.2.0 — Janela Ampliada de Gráficos:** Visão ampliada (clique) de qualquer gráfico de 24h com leitura por minuto ao passar o mouse, zoom pela roda, arrastar para mover e navegação pelos dias anteriores.
 - [x] **v2.2.1 — Build de Release Autocontido:** Link estático do runtime MinGW (corrige o erro de `libwinpthread-1.dll` ao abrir) e verificação no CI que rejeita binários que importem DLLs do runtime MinGW.
-- [ ] **v2.3.0 — Pacote Automatizado de Evidências de Compliance:** Exportação opcional de pacote consolidado com relatório HTML, manifesto SHA-256, recorte CSV e log filtrado.
+- [x] **v2.3.0 — Log de Eventos Diário e Aba de Logs no Compliance:** Um arquivo de log de eventos por dia com retenção, recuperação de eventos WHEA / Nível 1 ocorridos com o programa fechado e uma aba **Event Log** no relatório de Compliance com navegação entre dias, filtros de faixa de horário, nível, tipo e texto, linha do tempo por hora e exportação CSV.
+- [ ] **v2.4.0 — Pacote Automatizado de Evidências de Compliance:** Exportação opcional de pacote consolidado com relatório HTML, manifesto SHA-256, recorte CSV e log filtrado.
 
 ---
 *Mantido por Victor Hugo Manata Pontes — M-Labs (Powered by MANATA).*
