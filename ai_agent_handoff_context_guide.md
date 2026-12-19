@@ -29,8 +29,8 @@
    - **Daily event log (v2.3.0):** `LogEvent` / `LogEventAt` append `YYYY-MM-DD HH:MM:SS | LEVEL | TYPE | message` to `C:\tmp\WheaSentinel_Events_YYYYMMDD.log`; `PurgeOldEventLogs` applies `[Logs] RetentionDays`. At start-up `CheckSystemEvents(true, true)` logs WHEA / Level 1 events newer than the persisted cut-offs (`ultimo_recordid_whea.txt`, `ultimo_recordid_crit.txt`) with their original time. `historico_erros.log` is legacy and no longer written.
    - Dispatches asynchronous (`CreateThread`) HTTP/HTTPS JSON webhooks (`winhttp.dll`) and UDP Syslog messages (`ws2_32.dll`) for WHEA ID 17, critical events, and thermal breaches.
 6. **Bilingual Setup & Uninstaller (`WheaSentinel_Setup_v2.4.0.exe`, see ADR-010):**
-   - Installs to `C:\Program Files\WheaSentinel`, registers the `WheaSentinel_AutoStart` logon task (`/RL HIGHEST`), creates native `IShellLinkW` shortcuts (Start Menu folder + Public Desktop, launching the task) and the `HKLM\...\Uninstall\WheaSentinel` entry; copies itself to `uninstall.exe` for `/uninstall [/quiet]`. Flags: `/pt`, `/en`, `/quiet`.
-   - Auto-detects Windows UI language (`GetUserDefaultUILanguage()`) with `/pt` and `/en` CLI flags and `\uXXXX` Unicode escapes to avoid codepage *mojibake*.
+   - Installs to `C:\Program Files\WheaSentinel`, registers the `WheaSentinel_AutoStart` logon task (`/RL HIGHEST`), creates native `IShellLinkW` shortcuts (Start Menu folder + Public Desktop, launching the task) and the `HKLM\...\Uninstall\WheaSentinel` entry; copies itself to `uninstall.exe` for `/uninstall [/quiet]`. Flags: `/pt`, `/en`, `/es`, `/fr`, `/de`, `/zh`, `/ja`, `/ru`, `/quiet`.
+   - Auto-detects Windows UI language (`GetUserDefaultUILanguage()`) with `/pt /en /es /fr /de /zh /ja /ru` CLI flags (ADR-015) and `\uXXXX` Unicode escapes to avoid codepage *mojibake*.
 7. **24h Day Charts & Throttling Markers (v2.1.0, see ADR-011):**
    - One bucket per minute (average + peak) per series, appended to `C:\tmp\WheaSentinel_History_YYYYMMDD.csv` and reloaded at startup; charts drawn with GDI under each item (`DrawDayChart`), toggled by `[Display] ShowDayCharts`, hidden in OSD mode.
    - Click any chart to open the expanded window (`ShowChartDetail`, see ADR-012): hover read-out, mouse-wheel zoom, drag-to-pan, previous days from the history CSV.
@@ -71,7 +71,7 @@ Remove-Item "PawnIOLib.dll", "installer.res" -Force -ErrorAction SilentlyContinu
 - `CHANGELOG.md`: Chronological release log.
 - `ROADMAP.md` / `ROADMAP.pt-BR.md`: Completed milestones and future planned work.
 - `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `docs/PRIVACY.md` / `docs/pt-BR/PRIVACIDADE.md` & `SECURITY.md`: third-party / compliance facing facts (requirements, data read / written / sent, vulnerability reporting).
-- `docs/adr/` & `docs/pt-BR/adr/`: Architecture Decision Records (`ADR-001` through `ADR-014`) kept synchronized across English and Portuguese.
+- `docs/adr/` & `docs/pt-BR/adr/`: Architecture Decision Records (`ADR-001` through `ADR-015`) kept synchronized across English and Portuguese.
 - **Documentation Rule:** Whenever adding features or changing behavior, update **both** English (`README.md`, `ROADMAP.md`, `docs/adr/`) and Portuguese (`README.pt-BR.md`, `ROADMAP.pt-BR.md`, `docs/pt-BR/adr/`) docs along with `CHANGELOG.md` and `AI_HANDOFF.md`.
 - **Tooling Rule:** Never write Markdown through PowerShell double-quoted strings (the backtick escapes corrupted `AI_HANDOFF.md` and ADR-007 before v2.0.2). Read the current file before overwriting, and change code first (build + test on Windows), docs second.
 

@@ -26,6 +26,7 @@
 ## Pendente de Validação no Windows
 Itens que não dá para confirmar só pelo código e exigem um PC Windows real:
 - [ ] Exportar um Pacote de Evidências (v2.4.0) em máquina real: abrir o ZIP no Explorer, conferir `SHA256SUMS.txt` e o arquivo `.zip.sha256` com `Get-FileHash` e confirmar o conteúdo de `event_log.xml`.
+- [ ] Interface multilíngue (ADR-015): alternar pelos 8 idiomas no Windows; conferir glifos CJK / cirílico, botões cortados, modal de Configurações, janela de gráfico, menu da bandeja e OSD; rodar o setup com cada flag `/xx` e conferir o atalho do Menu Iniciar.
 - [ ] Confirmar que o build instalado da v2.4.0 abre em um PC limpo (sem DLLs do MinGW) e que o setup instala o driver PawnIO.
 - [ ] Comparar os arquivos completos `IntelMSR.bin` / `RyzenSMU.bin` com os hashes da release oficial do PawnIO (só a parte AMX foi verificada pelas fontes).
 - [ ] Marca de throttling / título `| PROCHOT` em uma máquina Intel sob carga térmica forçada; comportamento na AMD Ryzen.

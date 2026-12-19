@@ -2,6 +2,15 @@
 
 All notable changes to **WheaSentinel** are documented in this file.
 
+## [Unreleased]
+### Added
+- **Multi-language UI and installer:** Spanish (`ES`), French (`FR`), German (`DE`), Simplified Chinese (`ZH`), Japanese (`JA`) and Russian (`RU`) join `PT` and `EN` in the panel, the 24h chart window, the Settings modal, the tray menu and balloons, and the setup / uninstaller (`/es /fr /de /zh /ja /ru` flags). First run follows the Windows UI language. See ADR-015 (EN / PT-BR).
+- The panel's language button now shows the current language code and opens a menu with every language in its own name; the choice is saved in `HKCU\Software\WheaSentinel\Language`.
+
+### Changed
+- UI fonts are created per language (Segoe UI; Microsoft YaHei UI for ZH, Yu Gothic UI for JA) and swapped at runtime when the language changes.
+- Not translated on purpose: the HTML compliance report, CSV headers, daily event log lines and fleet payloads stay in English (audit / parsing artifacts). Translations are machine-drafted pending native-speaker review; not yet run on Windows.
+
 ## [v2.4.0] - 2026-12-14
 ### Added
 - **Compliance evidence bundle (ZIP / JSON):** **Export Evidence Bundle (ZIP)** (menu of the panel's **Compliance** button, and System Tray) writes `C:\tmp\WheaSentinel_Evidence_<HOST>_YYYYMMDD_HHMMSS.zip` with the sealed HTML compliance report, `bundle.json` (schema `wheasentinel.evidence-bundle/1`: host, window, `COMPLIANT` / `ATTENTION_REQUIRED` status, system identity, thresholds, event counts and list, per-file size and SHA-256), the CSV telemetry slice, the per-minute history and the daily event log of each day in the window, the filtered Windows System event log (`event_log.xml`: WHEA-Logger, Kernel-Power 41, BugCheck 1001, Level 1), the PCIe ignore list, and a `SHA256SUMS.txt` manifest.

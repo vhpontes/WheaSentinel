@@ -26,6 +26,7 @@
 ## Pending Validation on Windows
 Items that cannot be confirmed from source alone and need a real Windows PC:
 - [ ] Export an Evidence Bundle (v2.4.0) on a real machine: open the ZIP in Explorer, check `SHA256SUMS.txt` and the `.zip.sha256` sidecar against `Get-FileHash`, and confirm `event_log.xml` content.
+- [ ] Multi-language UI (ADR-015): switch through all 8 languages on Windows; check CJK / Cyrillic glyphs, button truncation, the Settings modal, the chart window, tray menu and OSD; run the setup with each `/xx` flag and check the Start Menu shortcut.
 - [ ] Confirm the installed v2.4.0 build starts on a clean PC (no MinGW DLL imports) and that the PawnIO driver is installed by the setup.
 - [ ] Compare the full `IntelMSR.bin` / `RyzenSMU.bin` files with the official PawnIO release hashes (only the AMX part was verified from source).
 - [ ] Throttling marker / `| PROCHOT` title on an Intel machine under a forced thermal load; behaviour on AMD Ryzen.
