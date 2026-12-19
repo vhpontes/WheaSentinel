@@ -30,4 +30,6 @@ Reporte vulnerabilidades em particular pelo GitHub: **Security → Report a vuln
 ## Limites a conhecer
 Somente Windows; exige Administrador; temperaturas da CPU dependem do PawnIO (sem ele o app mostra `Sensors: Partial`); a cobertura de hardware se limita ao que o mantenedor testou (veja o README); sem garantia (Apache-2.0).
 
+Respostas para revisão de segurança (procedência, controles do repositório, limitações): [DUE-DILIGENCE-PARCEIROS.md](DUE-DILIGENCE-PARCEIROS.md).
+
 Projeto: https://github.com/vhpontes/WheaSentinel
