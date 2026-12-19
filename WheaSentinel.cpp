@@ -70,6 +70,9 @@ struct SentinelConfig {
     bool enableSyslog   = false;
     std::wstring syslogHost = L"127.0.0.1";
     int syslogPort      = 514;
+    // [Logs] (v2.3.0)
+    int logRetentionDays = 30;   // daily event log files kept; 0 = keep forever
+    int reportLogDays    = 14;   // days of event log embedded in the Compliance report
 };
 
 SentinelConfig g_cfg;
@@ -122,6 +125,9 @@ void LoadOrCreateConfig() {
         WriteIniInt(L"Fleet", L"EnableSyslog", 0, iniPath);
         WritePrivateProfileStringW(L"Fleet", L"SyslogHost", L"127.0.0.1", iniPath.c_str());
         WriteIniInt(L"Fleet", L"SyslogPort", 514, iniPath);
+
+        WriteIniInt(L"Logs", L"RetentionDays",  30, iniPath);
+        WriteIniInt(L"Logs", L"ReportDays",     14, iniPath);
     }
 
     int poll = GetPrivateProfileIntW(L"Thresholds", L"PollIntervalMs", 2000, iniPath.c_str());
@@ -161,6 +167,11 @@ void LoadOrCreateConfig() {
     g_cfg.syslogHost = hostBuf;
     int sPort = GetPrivateProfileIntW(L"Fleet", L"SyslogPort", 514, iniPath.c_str());
     g_cfg.syslogPort = std::max(1, std::min(65535, sPort));
+
+    int keepDays = GetPrivateProfileIntW(L"Logs", L"RetentionDays", 30, iniPath.c_str());
+    g_cfg.logRetentionDays = std::max(0, std::min(3650, keepDays));
+    int repDays = GetPrivateProfileIntW(L"Logs", L"ReportDays", 14, iniPath.c_str());
+    g_cfg.reportLogDays = std::max(1, std::min(90, repDays));
 }
 
 void SaveWindowPositionToConfig(HWND hwnd) {
@@ -243,7 +254,7 @@ DWORD WINAPI FleetDispatchThread(LPVOID lpParam) {
         uc.lpszUrlPath  = path; uc.dwUrlPathLength  = 1024;
 
         if (WinHttpCrackUrl(p->webhookUrl.c_str(), 0, 0, &uc)) {
-            HINTERNET hSess = WinHttpOpen(L"WheaSentinel/2.2.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+            HINTERNET hSess = WinHttpOpen(L"WheaSentinel/2.3.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
             if (hSess) {
                 HINTERNET hConn = WinHttpConnect(hSess, host, uc.nPort, 0);
                 if (hConn) {
@@ -289,7 +300,7 @@ void DispatchFleetAlertAsync(const std::wstring& eventType, const std::wstring& 
 
     char jsonBuf[1280];
     snprintf(jsonBuf, sizeof(jsonBuf),
-        "{\"source\":\"WheaSentinel\",\"version\":\"2.2.1\",\"host\":\"%s\",\"timestamp\":\"%s\","
+        "{\"source\":\"WheaSentinel\",\"version\":\"2.3.0\",\"host\":\"%s\",\"timestamp\":\"%s\","
         "\"event_type\":\"%s\",\"severity\":\"%s\",\"hardware_id\":\"%s\",\"summary\":\"%s\","
         "\"telemetry\":{\"cpu_pkg_c\":%.1f,\"cpu_hotspot_c\":%.1f,\"gpu_c\":%.1f,\"nvme_max_c\":%.1f},"
         "\"content\":\"[WheaSentinel | %s] %s: %s\"}",
@@ -298,7 +309,7 @@ void DispatchFleetAlertAsync(const std::wstring& eventType, const std::wstring& 
 
     // Syslog PRI 10 (auth/kernel facility=1, severity=2 critical)
     char syslogBuf[1024];
-    snprintf(syslogBuf, sizeof(syslogBuf), "<10>%s %s WheaSentinel[2.2.1]: [%s] [%s] %s (CPU=%.1fC, Hot=%.1fC, GPU=%.1fC, NVMe=%.1fC)",
+    snprintf(syslogBuf, sizeof(syslogBuf), "<10>%s %s WheaSentinel[2.3.0]: [%s] [%s] %s (CPU=%.1fC, Hot=%.1fC, GPU=%.1fC, NVMe=%.1fC)",
              isoTs, hostUtf8.c_str(), sevUtf8.c_str(), typeUtf8.c_str(), sumUtf8.c_str(), cpuPkgC, cpuHotC, gpuC, nvmeC);
 
     FleetAlertPayload* payload = new FleetAlertPayload();
@@ -1309,7 +1320,7 @@ struct LangPack {
 };
 
 const LangPack LANG_PT = {
-    L"WheaSentinel — Telemetria, Compliance & Fleet (v2.2.1)",
+    L"WheaSentinel — Telemetria, Compliance & Fleet (v2.3.0)",
     L"MONITOR DE DESEMPENHO",
     L"Sensores: Kernel + GPU",
     L"Sensores: Parcial",
@@ -1358,7 +1369,7 @@ const LangPack LANG_PT = {
 };
 
 const LangPack LANG_EN = {
-    L"WheaSentinel — Telemetry, Compliance & Fleet (v2.2.1)",
+    L"WheaSentinel — Telemetry, Compliance & Fleet (v2.3.0)",
     L"PERFORMANCE MONITOR",
     L"Sensors: Kernel + GPU",
     L"Sensors: Partial",
@@ -1486,7 +1497,6 @@ HICON g_iconRed = NULL;
 bool g_trayIsAlert = false;
 bool g_thermalBalloonSent = false;
 
-const wchar_t* LOG_PATH = L"C:\\tmp\\historico_erros.log";
 
 HICON CreateStatusCircleIcon(COLORREF fillCol, COLORREF borderCol) {
     const int sz = 16;
@@ -1609,10 +1619,96 @@ AppLang LoadLangPref() {
     return result;
 }
 
-void AppendLog(const std::wstring& line) {
-    CreateDirectoryW(L"C:\\tmp", NULL);
-    std::ofstream f("C:\\tmp\\historico_erros.log", std::ios::app | std::ios::binary);
-    if (f.is_open()) f << WideToUtf8(line) << "\r\n";
+// ============================================================================
+// Daily Event Log (v2.3.0)
+// One append-only file per local day: C:\tmp\WheaSentinel_Events_YYYYMMDD.log
+// Line format (UTF-8, CRLF):  YYYY-MM-DD HH:MM:SS | LEVEL | TYPE | message
+//   LEVEL: INFO, WARN, ERROR, CRIT     TYPE: APP, WHEA, SYSTEM, THERMAL, THROTTLE,
+//   USER, CONFIG, FLEET, REPORT. The file is never truncated; [Logs] RetentionDays
+//   deletes whole days older than the limit (0 = keep forever).
+// The pre-v2.3.0 C:\tmp\historico_erros.log is no longer written but is left untouched.
+// ============================================================================
+const wchar_t* EVENT_LOG_DIR    = L"C:\\tmp";
+const wchar_t* EVENT_LOG_PREFIX = L"WheaSentinel_Events_";
+
+int SystemTimeToYmd(const SYSTEMTIME& st) { return st.wYear * 10000 + st.wMonth * 100 + st.wDay; }
+
+std::wstring EventLogPath(int ymd) {
+    wchar_t buf[96];
+    swprintf_s(buf, L"%s\\%s%08d.log", EVENT_LOG_DIR, EVENT_LOG_PREFIX, ymd);
+    return buf;
+}
+
+// Whole days since 1601-01-01 for a YYYYMMDD value (used for retention arithmetic).
+long long YmdToDayNumber(int ymd) {
+    SYSTEMTIME st = {};
+    st.wYear = (WORD)(ymd / 10000); st.wMonth = (WORD)((ymd / 100) % 100); st.wDay = (WORD)(ymd % 100);
+    FILETIME ft;
+    if (!SystemTimeToFileTime(&st, &ft)) return 0;
+    ULONGLONG t = ((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+    return (long long)(t / (10000000ULL * 86400ULL));
+}
+
+int TodayYmd() { SYSTEMTIME st; GetLocalTime(&st); return SystemTimeToYmd(st); }
+
+bool IsDayWithinRetention(int ymd) {
+    if (g_cfg.logRetentionDays <= 0) return true;
+    return (YmdToDayNumber(TodayYmd()) - YmdToDayNumber(ymd)) < g_cfg.logRetentionDays;
+}
+
+void LogEventAt(const SYSTEMTIME& st, const wchar_t* level, const wchar_t* type, const std::wstring& msg) {
+    int ymd = SystemTimeToYmd(st);
+    if (!IsDayWithinRetention(ymd)) return;  // e.g. an old offline event about to be purged
+    std::wstring clean = msg;
+    for (auto& c : clean) if (c == L'\r' || c == L'\n' || c == L'\t') c = L' ';
+    wchar_t head[80];
+    swprintf_s(head, L"%04d-%02d-%02d %02d:%02d:%02d | %-5s | %-8s | ",
+               st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, level, type);
+    CreateDirectoryW(EVENT_LOG_DIR, NULL);
+    std::ofstream f(WideToUtf8(EventLogPath(ymd)).c_str(), std::ios::app | std::ios::binary);
+    if (f.is_open()) f << WideToUtf8(std::wstring(head) + clean) << "\r\n";
+}
+
+void LogEvent(const wchar_t* level, const wchar_t* type, const std::wstring& msg) {
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    LogEventAt(st, level, type, msg);
+}
+
+// YYYYMMDD of every WheaSentinel_Events_*.log in C:\tmp, newest first.
+std::vector<int> ListEventLogDays() {
+    std::vector<int> days;
+    WIN32_FIND_DATAW fd;
+    std::wstring pattern = std::wstring(EVENT_LOG_DIR) + L"\\" + EVENT_LOG_PREFIX + L"*.log";
+    HANDLE h = FindFirstFileW(pattern.c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return days;
+    size_t pre = wcslen(EVENT_LOG_PREFIX);
+    do {
+        std::wstring name = fd.cFileName;
+        if (name.size() != pre + 12) continue;   // prefix + 8 digits + ".log"
+        std::wstring digits = name.substr(pre, 8);
+        if (std::all_of(digits.begin(), digits.end(), [](wchar_t c) { return c >= L'0' && c <= L'9'; }))
+            days.push_back(_wtoi(digits.c_str()));
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    std::sort(days.rbegin(), days.rend());
+    return days;
+}
+
+int g_lastPurgeYmd = 0;
+
+// Deletes whole daily event logs older than [Logs] RetentionDays; runs at startup and at midnight.
+void PurgeOldEventLogs() {
+    g_lastPurgeYmd = TodayYmd();
+    if (g_cfg.logRetentionDays <= 0) return;
+    int removed = 0;
+    for (int ymd : ListEventLogDays()) {
+        if (!IsDayWithinRetention(ymd) && DeleteFileW(EventLogPath(ymd).c_str())) removed++;
+    }
+    if (removed > 0) {
+        LogEvent(L"INFO", L"APP", L"Retention: removed " + std::to_wstring(removed) +
+                 L" daily event log file(s) older than " + std::to_wstring(g_cfg.logRetentionDays) + L" days");
+    }
 }
 
 std::wstring GetTimestamp(const wchar_t* fmt) {
@@ -2693,18 +2789,331 @@ void RelayoutDayChartsIfNeeded(HWND hwnd) {
     InvalidateRect(hwnd, NULL, TRUE);
 }
 
-void SaveWheaRecordId(ULONGLONG id) {
+void SaveRecordIdFile(const char* path, ULONGLONG id) {
     CreateDirectoryW(L"C:\\tmp", NULL);
-    std::ofstream f("C:\\tmp\\ultimo_recordid_whea.txt", std::ios::trunc);
+    std::ofstream f(path, std::ios::trunc);
     if (f.is_open()) f << id;
 }
 
-ULONGLONG LoadWheaRecordId() {
-    std::ifstream f("C:\\tmp\\ultimo_recordid_whea.txt");
+ULONGLONG LoadRecordIdFile(const char* path) {
+    std::ifstream f(path);
     ULONGLONG id = 0;
     if (f.is_open()) f >> id;
     return id;
 }
+
+void SaveWheaRecordId(ULONGLONG id) { SaveRecordIdFile("C:\\tmp\\ultimo_recordid_whea.txt", id); }
+ULONGLONG LoadWheaRecordId()        { return LoadRecordIdFile("C:\\tmp\\ultimo_recordid_whea.txt"); }
+// v2.3.0: the Level 1 cut-off is persisted too, so critical events (e.g. Kernel-Power 41)
+// raised while the app was closed are written to the daily event log at the next start.
+void SaveCritRecordId(ULONGLONG id) { SaveRecordIdFile("C:\\tmp\\ultimo_recordid_crit.txt", id); }
+ULONGLONG LoadCritRecordId()        { return LoadRecordIdFile("C:\\tmp\\ultimo_recordid_crit.txt"); }
+
+// ============================================================================
+// Compliance report: "Event Log" tab (v2.3.0)
+// The last [Logs] ReportDays daily event logs are embedded as JSON so the report stays a single,
+// offline, SHA-256 sealed file. Day navigation, time range, level / type / text filters, hourly
+// timeline and CSV export run in plain JavaScript inside the report.
+// ============================================================================
+std::wstring Utf8ToWide(const std::string& s) {
+    if (s.empty()) return L"";
+    int len = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), NULL, 0);
+    if (len <= 0) return L"";
+    std::wstring out(len, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &out[0], len);
+    return out;
+}
+
+// JSON string literal that is also safe inside <script> (no "</script>" break-out).
+std::wstring JsStringLiteral(const std::wstring& s) {
+    std::wstring out = L"\"";
+    for (wchar_t c : s) {
+        switch (c) {
+            case L'"':  out += L"\\\""; break;
+            case L'\\': out += L"\\\\"; break;
+            case L'<':  out += L"\\u003c"; break;
+            case L'>':  out += L"\\u003e"; break;
+            case L'&':  out += L"\\u0026"; break;
+            case 0x2028: out += L"\\u2028"; break;
+            case 0x2029: out += L"\\u2029"; break;
+            default:
+                if (c < 0x20) { wchar_t b[8]; swprintf_s(b, L"\\u%04x", (unsigned)c); out += b; }
+                else out += c;
+        }
+    }
+    return out + L"\"";
+}
+
+std::wstring TrimW(const std::wstring& s) {
+    size_t a = s.find_first_not_of(L' '), b = s.find_last_not_of(L' ');
+    return (a == std::wstring::npos) ? L"" : s.substr(a, b - a + 1);
+}
+
+// window.WS_LOG_DAYS = [{d:"YYYYMMDD", e:[["HH:MM:SS","LEVEL","TYPE","message"], ...]}, ...] (newest day first)
+std::wstring BuildEventLogDaysScript(int maxDays, int& dayCount, size_t& eventCount) {
+    const size_t MAX_EVENTS_PER_DAY = 20000;
+    dayCount = 0; eventCount = 0;
+    std::wstring js = L"window.WS_LOG_DAYS=[";
+    for (int ymd : ListEventLogDays()) {
+        if (dayCount >= maxDays) break;
+        std::ifstream f(WideToUtf8(EventLogPath(ymd)).c_str(), std::ios::binary);
+        if (!f.is_open()) continue;
+        std::vector<std::wstring> rows;
+        std::string line;
+        while (std::getline(f, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line.empty()) continue;
+            std::wstring w = Utf8ToWide(line);
+            std::wstring t = L"00:00:00", lv = L"INFO", ty = L"APP", msg = w;
+            if (w.size() >= 19 && w[4] == L'-' && w[10] == L' ' && w[13] == L':' && w[16] == L':') {
+                t = w.substr(11, 8);
+                size_t p1 = w.find(L" | ", 19);
+                size_t p2 = (p1 == std::wstring::npos) ? p1 : w.find(L" | ", p1 + 3);
+                size_t p3 = (p2 == std::wstring::npos) ? p2 : w.find(L" | ", p2 + 3);
+                if (p3 != std::wstring::npos) {
+                    lv  = TrimW(w.substr(p1 + 3, p2 - p1 - 3));
+                    ty  = TrimW(w.substr(p2 + 3, p3 - p2 - 3));
+                    msg = w.substr(p3 + 3);
+                    if (lv != L"CRIT" && lv != L"ERROR" && lv != L"WARN") lv = L"INFO";
+                } else {
+                    msg = TrimW(w.substr(19));
+                }
+            }
+            rows.push_back(L"[" + JsStringLiteral(t) + L"," + JsStringLiteral(lv) + L"," +
+                           JsStringLiteral(ty) + L"," + JsStringLiteral(msg) + L"]");
+        }
+        if (rows.size() > MAX_EVENTS_PER_DAY) rows.erase(rows.begin(), rows.end() - MAX_EVENTS_PER_DAY);
+        js += (dayCount ? L",\n" : L"\n");
+        js += L"{\"d\":\"" + std::to_wstring(ymd) + L"\",\"e\":[";
+        for (size_t i = 0; i < rows.size(); ++i) { if (i) js += L",\n"; js += rows[i]; }
+        js += L"]}";
+        dayCount++;
+        eventCount += rows.size();
+    }
+    js += L"];\n";
+    return js;
+}
+
+const wchar_t* LOG_TAB_CSS = LR"WSCSS(
+.tabs{display:flex;gap:4px;margin:22px 0 0;border-bottom:1px solid #333}
+.tab{background:#1e1e1e;color:#9e9e9e;border:1px solid #333;border-bottom:none;padding:8px 18px;font:600 14px 'Segoe UI',sans-serif;cursor:pointer;border-radius:6px 6px 0 0}
+.tab.active{background:#252526;color:#4fc3f7}
+.tab .cnt{background:#4a1818;color:#ff5252;border-radius:9px;padding:0 7px;margin-left:6px;font-size:12px}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0 6px}
+.bar label{color:#9e9e9e;font-size:13px}
+.bar input,.bar select,.bar button{background:#1e1e1e;color:#eaeaea;border:1px solid #3a3a3a;border-radius:4px;padding:5px 8px;font:13px 'Segoe UI',sans-serif}
+.bar button{cursor:pointer}.bar button:hover{border-color:#4fc3f7}
+.bar button.on{background:#123247;border-color:#4fc3f7;color:#4fc3f7}
+.bar input[type=search]{min-width:220px}
+.chk{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid #3a3a3a;border-radius:4px;cursor:pointer;font-size:12.5px}
+.chk input{margin:0}
+.cards{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+.card{background:#1e1e1e;border:1px solid #2e2e2e;border-radius:6px;padding:8px 14px;min-width:92px}
+.card b{display:block;font-size:20px}.card span{color:#9e9e9e;font-size:12px}
+.tl{display:flex;align-items:flex-end;gap:2px;height:90px;background:#1a1a1a;border:1px solid #2e2e2e;padding:6px 6px 0;margin-top:6px}
+.tl .h{flex:1;display:flex;flex-direction:column-reverse;height:100%;cursor:pointer;position:relative}
+.tl .h:hover{background:#252526}.tl .h.sel{background:#123247}
+.tl .h i{display:block;width:100%}
+.tlx{display:flex;gap:2px;padding:0 6px;font-size:10.5px;color:#777}.tlx span{flex:1;text-align:center}
+.lv-CRIT{color:#ce93d8}.lv-ERROR{color:#ff5252}.lv-WARN{color:#ffb74d}.lv-INFO{color:#9e9e9e}
+.bg-CRIT{background:#ba68c8}.bg-ERROR{background:#ff5252}.bg-WARN{background:#ffb74d}.bg-INFO{background:#455a64}
+#logTable td{font-size:13px;vertical-align:top}#logTable td.t{font-family:Consolas,monospace;white-space:nowrap}
+#logTable tr.whea td{background:#2a1414}#logTable tr.whea td:first-child{box-shadow:inset 3px 0 #ff5252}
+#logTable tr.r-CRIT td{background:#24172a}
+#logTable mark{background:#5d4a00;color:#fff}
+.note{color:#9e9e9e;font-size:12.5px;margin:6px 0}
+)WSCSS";
+
+const wchar_t* LOG_TAB_HTML = LR"WSHTML(
+<div id='logEmpty' class='note' hidden>No daily event log files were found in C:\tmp (WheaSentinel_Events_YYYYMMDD.log). They are written from v2.3.0 on.</div>
+<div id='logUi'>
+<div class='bar'><button id='logPrev' title='Older day (Left arrow)'>&#9664;</button><select id='logDay'></select><button id='logNext' title='Newer day (Right arrow)'>&#9654;</button><button id='logCsv' title='Download the rows that match the filters'>Export filtered CSV</button></div>
+<div class='bar'><label>From</label><input type='time' id='logFrom' step='1' value='00:00:00'><label>To</label><input type='time' id='logTo' step='1' value='23:59:59'><button data-range='00:00:00-23:59:59'>Whole day</button><button data-range='00:00:00-05:59:59'>00-06h</button><button data-range='06:00:00-11:59:59'>06-12h</button><button data-range='12:00:00-17:59:59'>12-18h</button><button data-range='18:00:00-23:59:59'>18-24h</button></div>
+<div class='bar'><label class='chk lv-CRIT'><input type='checkbox' id='lvCRIT' checked>CRIT</label><label class='chk lv-ERROR'><input type='checkbox' id='lvERROR' checked>ERROR</label><label class='chk lv-WARN'><input type='checkbox' id='lvWARN' checked>WARN</label><label class='chk lv-INFO'><input type='checkbox' id='lvINFO' checked>INFO</label><select id='logType'></select><input type='search' id='logQ' placeholder='Search text (device, VEN_/DEV_, RecordId...)'></div>
+<div id='logCards' class='cards'></div>
+<div class='tl' id='logTl' title='Click an hour to filter it'></div><div class='tlx' id='logTlx'></div>
+<p class='note' id='logCount'></p>
+<table id='logTable'></table>
+</div>
+)WSHTML";
+
+const wchar_t* LOG_TAB_JS = LR"WSJS(
+(function () {
+  var DAYS = window.WS_LOG_DAYS || [];
+  var LEVELS = ['CRIT', 'ERROR', 'WARN', 'INFO'];
+  var MAX_ROWS = 5000;
+  var $ = function (id) { return document.getElementById(id); };
+  var state = { day: 0, from: '00:00:00', to: '23:59:59', levels: { CRIT: 1, ERROR: 1, WARN: 1, INFO: 1 }, type: '', q: '', hour: -1 };
+
+  function showTab(name) {
+    var tabs = document.querySelectorAll('.tab');
+    for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i].getAttribute('data-tab') === name);
+    $('tab-rep').hidden = (name !== 'rep');
+    $('tab-log').hidden = (name !== 'log');
+    if (history.replaceState) history.replaceState(null, '', name === 'log' ? '#log' : '#');
+  }
+  var tabBtns = document.querySelectorAll('.tab');
+  for (var i = 0; i < tabBtns.length; i++) tabBtns[i].onclick = function () { showTab(this.getAttribute('data-tab')); };
+
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function fmtDay(d) { return d.substr(0, 4) + '-' + d.substr(4, 2) + '-' + d.substr(6, 2); }
+  function weekday(d) { var w = new Date(+d.substr(0, 4), +d.substr(4, 2) - 1, +d.substr(6, 2)).getDay(); return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][w]; }
+  function isWhea(e) { return e[2] === 'WHEA' && e[1] !== 'INFO'; }
+  function countLv(ev) { var c = { CRIT: 0, ERROR: 0, WARN: 0, INFO: 0 }; ev.forEach(function (e) { if (c[e[1]] !== undefined) c[e[1]]++; }); return c; }
+  function norm(t) { if (!t) return ''; return t.length === 5 ? t + ':00' : t; }
+
+  if (!DAYS.length) {
+    $('logEmpty').hidden = false;
+    $('logUi').hidden = true;
+    if (location.hash === '#log') showTab('log');
+    return;
+  }
+
+  // Day selector
+  var sel = $('logDay');
+  DAYS.forEach(function (d, i) {
+    var c = countLv(d.e), o = document.createElement('option');
+    o.value = i;
+    o.textContent = fmtDay(d.d) + ' (' + weekday(d.d) + ') - ' + d.e.length + ' events' +
+      (c.CRIT + c.ERROR ? ', ' + (c.CRIT + c.ERROR) + ' errors' : '') + (c.WARN ? ', ' + c.WARN + ' warnings' : '');
+    sel.appendChild(o);
+  });
+  var totalErr = 0;
+  DAYS.forEach(function (d) { var c = countLv(d.e); totalErr += c.CRIT + c.ERROR; });
+  if (totalErr) $('logTabCnt').textContent = totalErr, $('logTabCnt').hidden = false;
+
+  function setDay(i) {
+    if (i < 0 || i >= DAYS.length) return;
+    state.day = i; sel.value = i;
+    // type list for the selected day
+    var types = {}; DAYS[i].e.forEach(function (e) { types[e[2]] = 1; });
+    var ts = $('logType'), cur = state.type;
+    ts.innerHTML = '<option value="">All types</option>';
+    Object.keys(types).sort().forEach(function (t) { var o = document.createElement('option'); o.value = o.textContent = t; ts.appendChild(o); });
+    state.type = types[cur] ? cur : ''; ts.value = state.type;
+    render();
+  }
+  sel.onchange = function () { setDay(+sel.value); };
+  $('logPrev').onclick = function () { setDay(state.day + 1); };   // older
+  $('logNext').onclick = function () { setDay(state.day - 1); };   // newer
+
+  function setRange(from, to, hour) {
+    state.from = from; state.to = to; state.hour = (hour === undefined ? -1 : hour);
+    $('logFrom').value = from; $('logTo').value = to;
+    render();
+  }
+  $('logFrom').onchange = function () { state.from = norm(this.value) || '00:00:00'; state.hour = -1; render(); };
+  $('logTo').onchange = function () { state.to = norm(this.value) || '23:59:59'; state.hour = -1; render(); };
+  var presets = document.querySelectorAll('[data-range]');
+  for (var p = 0; p < presets.length; p++) presets[p].onclick = function () {
+    var r = this.getAttribute('data-range').split('-');
+    setRange(r[0], r[1]);
+  };
+  LEVELS.forEach(function (l) {
+    var cb = $('lv' + l);
+    cb.onchange = function () { state.levels[l] = cb.checked ? 1 : 0; render(); };
+  });
+  $('logType').onchange = function () { state.type = this.value; render(); };
+  var qTimer = null;
+  $('logQ').oninput = function () { var v = this.value; clearTimeout(qTimer); qTimer = setTimeout(function () { state.q = v.trim().toLowerCase(); render(); }, 150); };
+
+  function filtered() {
+    var d = DAYS[state.day], out = [];
+    for (var i = 0; i < d.e.length; i++) {
+      var e = d.e[i];
+      if (e[0] < state.from || e[0] > state.to) continue;
+      if (!state.levels[e[1]]) continue;
+      if (state.type && e[2] !== state.type) continue;
+      if (state.q && (e[3] + ' ' + e[2]).toLowerCase().indexOf(state.q) < 0) continue;
+      out.push(e);
+    }
+    return out;
+  }
+
+  function hi(text) {
+    var t = esc(text);
+    if (!state.q) return t;
+    var q = esc(state.q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return t.replace(new RegExp('(' + q + ')', 'ig'), '<mark>$1</mark>');
+  }
+
+  function renderCards(d) {
+    var c = countLv(d.e), whea = d.e.filter(isWhea);
+    var html = '<div class="card"><b>' + d.e.length + '</b><span>events this day</span></div>';
+    LEVELS.forEach(function (l) { html += '<div class="card"><b class="lv-' + l + '">' + c[l] + '</b><span>' + l + '</span></div>'; });
+    html += '<div class="card"><b class="' + (whea.length ? 'lv-ERROR' : 'ok') + '">' + whea.length + '</b><span>WHEA ID 17' +
+      (whea.length ? ' (first ' + whea[0][0] + ', last ' + whea[whea.length - 1][0] + ')' : '') + '</span></div>';
+    var th = d.e.filter(function (e) { return e[2] === 'THERMAL' && e[1] === 'WARN'; }).length;
+    var pr = d.e.filter(function (e) { return e[2] === 'THROTTLE' && e[1] === 'WARN'; }).length;
+    html += '<div class="card"><b class="' + (th ? 'lv-WARN' : 'ok') + '">' + th + '</b><span>thermal alerts</span></div>';
+    html += '<div class="card"><b class="' + (pr ? 'lv-WARN' : 'ok') + '">' + pr + '</b><span>throttling episodes</span></div>';
+    $('logCards').innerHTML = html;
+  }
+
+  function renderTimeline(d) {
+    var hours = [];
+    for (var h = 0; h < 24; h++) hours.push({ CRIT: 0, ERROR: 0, WARN: 0, INFO: 0, n: 0 });
+    d.e.forEach(function (e) { var h = +e[0].substr(0, 2); if (hours[h] && hours[h][e[1]] !== undefined) { hours[h][e[1]]++; hours[h].n++; } });
+    var max = 1; hours.forEach(function (x) { if (x.n > max) max = x.n; });
+    var html = '', lbl = '';
+    hours.forEach(function (x, h) {
+      var tip = (h < 10 ? '0' : '') + h + ':00-' + (h < 10 ? '0' : '') + h + ':59 | ' + x.n + ' events' +
+        (x.CRIT ? ' | CRIT ' + x.CRIT : '') + (x.ERROR ? ' | ERROR ' + x.ERROR : '') + (x.WARN ? ' | WARN ' + x.WARN : '');
+      html += '<div class="h' + (state.hour === h ? ' sel' : '') + '" data-h="' + h + '" title="' + tip + '">';
+      LEVELS.slice().reverse().forEach(function (l) { if (x[l]) html += '<i class="bg-' + l + '" style="height:' + Math.max(2, x[l] / max * 100) + '%"></i>'; });
+      html += '</div>';
+      lbl += '<span>' + (h % 3 === 0 ? h + 'h' : '') + '</span>';
+    });
+    $('logTl').innerHTML = html; $('logTlx').innerHTML = lbl;
+    var cols = $('logTl').children;
+    for (var i = 0; i < cols.length; i++) cols[i].onclick = function () {
+      var h = +this.getAttribute('data-h'), hh = (h < 10 ? '0' : '') + h;
+      if (state.hour === h) setRange('00:00:00', '23:59:59');
+      else setRange(hh + ':00:00', hh + ':59:59', h);
+    };
+  }
+
+  function render() {
+    var d = DAYS[state.day];
+    $('logPrev').disabled = state.day >= DAYS.length - 1;
+    $('logNext').disabled = state.day <= 0;
+    renderCards(d);
+    renderTimeline(d);
+    var rows = filtered(), shown = rows.length > MAX_ROWS ? rows.slice(rows.length - MAX_ROWS) : rows;
+    var html = '<tr><th>Time</th><th>Level</th><th>Type</th><th>Message</th></tr>';
+    for (var i = 0; i < shown.length; i++) {
+      var e = shown[i];
+      html += '<tr class="r-' + e[1] + (isWhea(e) ? ' whea' : '') + '"><td class="t">' + e[0] + '</td><td class="lv-' + e[1] + '">' + e[1] +
+        '</td><td>' + esc(e[2]) + '</td><td>' + hi(e[3]) + '</td></tr>';
+    }
+    if (!shown.length) html += '<tr><td colspan="4" class="note">No events match the current filters.</td></tr>';
+    $('logTable').innerHTML = html;
+    $('logCount').textContent = 'Showing ' + shown.length + ' of ' + d.e.length + ' events on ' + fmtDay(d.d) +
+      ' (' + state.from.substr(0, 5) + ' - ' + state.to.substr(0, 5) + ')' + (rows.length > shown.length ? ' - only the last ' + MAX_ROWS + ' matches are listed, narrow the filters' : '');
+    var pr = document.querySelectorAll('[data-range]');
+    for (var j = 0; j < pr.length; j++) pr[j].classList.toggle('on', pr[j].getAttribute('data-range') === state.from + '-' + state.to);
+  }
+
+  $('logCsv').onclick = function () {
+    var d = DAYS[state.day], rows = filtered();
+    var q = function (s) { s = String(s); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    var csv = '\ufeffDate,Time,Level,Type,Message\r\n' + rows.map(function (e) { return [fmtDay(d.d), e[0], e[1], e[2], e[3]].map(q).join(','); }).join('\r\n') + '\r\n';
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'WheaSentinel_Events_' + d.d + '_' + state.from.replace(/:/g, '').substr(0, 4) + '-' + state.to.replace(/:/g, '').substr(0, 4) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+
+  document.addEventListener('keydown', function (ev) {
+    if ($('tab-log').hidden || /INPUT|SELECT|TEXTAREA/.test(ev.target.tagName)) return;
+    if (ev.key === 'ArrowLeft') setDay(state.day + 1);
+    else if (ev.key === 'ArrowRight') setDay(state.day - 1);
+  });
+
+  setDay(0);
+  if (location.hash === '#log') showTab('log');
+})();
+)WSJS";
 
 void ExportComplianceHtmlReport() {
     CreateDirectoryW(L"C:\\tmp", NULL);
@@ -2719,7 +3128,7 @@ void ExportComplianceHtmlReport() {
 
     std::wstring body;
     body += L"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>";
-    body += L"<title>WheaSentinel v2.2.1 — Hardware Telemetry &amp; Compliance Audit Report</title>";
+    body += L"<title>WheaSentinel v2.3.0 — Hardware Telemetry &amp; Compliance Audit Report</title>";
     body += L"<style>body{font-family:'Segoe UI',sans-serif;background:#121212;color:#eaeaea;margin:32px;line-height:1.5}"
             L"h1{color:#4fc3f7;margin-bottom:4px}h2{color:#81d4fa;border-bottom:1px solid #333;padding-bottom:6px;margin-top:26px}"
             L".meta{color:#9e9e9e;font-size:13px;margin-bottom:20px}"
@@ -2729,14 +3138,24 @@ void ExportComplianceHtmlReport() {
             L"th,td{padding:9px 12px;border:1px solid #2e2e2e;text-align:left;font-size:13.5px}"
             L"th{background:#252526;color:#4fc3f7}.ok{color:#66bb6a;font-weight:bold}.warn{color:#ff5252;font-weight:bold}"
             L".sha{font-family:Consolas,monospace;background:#1a1a1a;padding:8px 12px;border:1px solid #333;color:#81d4fa;font-size:12px;margin-top:16px}"
-            L".footer{margin-top:28px;font-size:12px;color:#888;border-top:1px solid #2e2e2e;padding-top:12px}</style></head><body>";
+            L".footer{margin-top:28px;font-size:12px;color:#888;border-top:1px solid #2e2e2e;padding-top:12px}";
+    body += LOG_TAB_CSS;
+    body += L"</style></head><body>";
 
-    body += L"<h1>WheaSentinel v2.2.1 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
+    body += L"<h1>WheaSentinel v2.3.0 — Hardware Telemetry &amp; Compliance Audit Report</h1>";
     body += L"<div class='meta'>Host: <strong>" + std::wstring(compName) + L"</strong> | Generated: <strong>" + genTs + L"</strong> | Uptime: <strong>" + comp.uptimeStr + L"</strong></div>";
 
     bool compliant = (g_novosWhea == 0 && g_novosCrit == 0);
     body += compliant ? L"<span class='badge-ok'>HARDWARE STABILITY STATUS: COMPLIANT (0 UNRESOLVED FAULTS)</span>"
                       : L"<span class='badge-fail'>HARDWARE STABILITY STATUS: ATTENTION REQUIRED (FAULTS LOGGED)</span>";
+
+    // v2.3.0: two tabs, the audit report and the daily event log
+    int logDays = 0;
+    size_t logEvents = 0;
+    std::wstring logData = BuildEventLogDaysScript(g_cfg.reportLogDays, logDays, logEvents);
+    body += L"<nav class='tabs'><button class='tab active' data-tab='rep'>Audit Report</button>"
+            L"<button class='tab' data-tab='log'>Event Log<span class='cnt' id='logTabCnt' hidden></span></button></nav>";
+    body += L"<section id='tab-rep'>";
 
     body += L"<h2>1. System Compliance &amp; Platform Identity</h2><table><tr><th>Audit Item</th><th>Verified Value</th></tr>";
     body += L"<tr><td>Operating System</td><td>" + comp.osBuild + L"</td></tr>";
@@ -2805,6 +3224,20 @@ void ExportComplianceHtmlReport() {
         }
         body += L"</table>";
     }
+    body += L"<p class='meta'>Section 4 covers the current session only. Earlier days, including WHEA / Level 1 events raised "
+            L"while WheaSentinel was not running, are in the <strong>Event Log</strong> tab.</p>";
+    body += L"</section>";
+
+    wchar_t logNote[400];
+    swprintf_s(logNote, L"<p class='meta'>Source: <code>C:\\tmp\\WheaSentinel_Events_YYYYMMDD.log</code> | %d day(s), %llu event(s) embedded "
+               L"(<code>[Logs] ReportDays=%d</code>) | retention: %s</p>",
+               logDays, (unsigned long long)logEvents, g_cfg.reportLogDays,
+               g_cfg.logRetentionDays > 0 ? (std::to_wstring(g_cfg.logRetentionDays) + L" days").c_str() : L"keep forever");
+    body += L"<section id='tab-log' hidden><h2>5. Daily Event Log</h2>";
+    body += logNote;
+    body += LOG_TAB_HTML;
+    body += L"</section>";
+    body += L"<script>" + logData + LOG_TAB_JS + L"</script>";
 
     std::string utf8Body = WideToUtf8(body);
     std::wstring sha256 = ComputeSha256Hex(utf8Body);
@@ -2816,6 +3249,7 @@ void ExportComplianceHtmlReport() {
     if (out.is_open()) {
         out << WideToUtf8(body);
         out.close();
+        LogEvent(L"INFO", L"REPORT", L"Compliance report exported: " + filePath + L" | SHA-256 " + sha256);
         ShellExecuteW(NULL, L"open", filePath.c_str(), NULL, NULL, SW_SHOWNORMAL);
     }
 }
@@ -2875,99 +3309,159 @@ void UpdatePdhCounters() {
     }
 }
 
-void CheckSystemEvents(bool initOnly) {
+// Small helpers for the rendered event XML.
+std::wstring XmlTagText(const std::wstring& xml, const wchar_t* open, const wchar_t* close) {
+    size_t p1 = xml.find(open);
+    if (p1 == std::wstring::npos) return L"";
+    p1 = xml.find(L'>', p1);
+    size_t p2 = (p1 == std::wstring::npos) ? std::wstring::npos : xml.find(close, p1);
+    if (p2 == std::wstring::npos) return L"";
+    return xml.substr(p1 + 1, p2 - p1 - 1);
+}
+
+std::wstring XmlAttr(const std::wstring& xml, const wchar_t* key) {   // key like L"Name="
+    size_t p = xml.find(key);
+    if (p == std::wstring::npos) return L"";
+    p += wcslen(key);
+    if (p >= xml.size()) return L"";
+    wchar_t q = xml[p];
+    size_t e = xml.find(q, p + 1);
+    return (e == std::wstring::npos) ? L"" : xml.substr(p + 1, e - p - 1);
+}
+
+ULONGLONG XmlRecordId(const std::wstring& xml) {
+    std::wstring t = XmlTagText(xml, L"<EventRecordID", L"</EventRecordID>");
+    return t.empty() ? 0 : std::wcstoull(t.c_str(), NULL, 10);
+}
+
+// <TimeCreated SystemTime='2026-12-14T11:00:00.1234567Z'/> (UTC) -> local SYSTEMTIME.
+bool XmlEventLocalTime(const std::wstring& xml, SYSTEMTIME& out) {
+    size_t p = xml.find(L"<TimeCreated");
+    if (p == std::wstring::npos) return false;
+    std::wstring v = XmlAttr(xml.substr(p), L"SystemTime=");
+    SYSTEMTIME utc = {};
+    int Y, M, D, h, m, sec;
+    if (swscanf_s(v.c_str(), L"%d-%d-%dT%d:%d:%d", &Y, &M, &D, &h, &m, &sec) != 6) return false;
+    utc.wYear = (WORD)Y; utc.wMonth = (WORD)M; utc.wDay = (WORD)D;
+    utc.wHour = (WORD)h; utc.wMinute = (WORD)m; utc.wSecond = (WORD)sec;
+    return SystemTimeToTzSpecificLocalTime(NULL, &utc, &out) != 0;
+}
+
+std::vector<std::wstring> QueryNewestEventsXml(const wchar_t* xpath, DWORD maxCount) {
+    std::vector<std::wstring> out;   // oldest first
+    EVT_HANDLE hq = EvtQuery(NULL, L"System", xpath, EvtQueryChannelPath | EvtQueryReverseDirection);
+    if (!hq) return out;
+    std::vector<EVT_HANDLE> events(maxCount, NULL);
+    DWORD returned = 0;
+    if (EvtNext(hq, maxCount, events.data(), 500, 0, &returned)) {
+        for (int i = (int)returned - 1; i >= 0; i--) {
+            DWORD bufUsed = 0, propCount = 0;
+            EvtRender(NULL, events[i], EvtRenderEventXml, 0, NULL, &bufUsed, &propCount);
+            std::vector<wchar_t> xmlBuf(bufUsed / sizeof(wchar_t) + 1, 0);
+            if (EvtRender(NULL, events[i], EvtRenderEventXml, bufUsed, xmlBuf.data(), &bufUsed, &propCount))
+                out.emplace_back(xmlBuf.data());
+            EvtClose(events[i]);
+        }
+    }
+    EvtClose(hq);
+    return out;
+}
+
+// initOnly: only advance the cut-offs (startup, "Clear"). catchUp (startup only): events newer
+// than the persisted cut-off happened while WheaSentinel was closed; write them to the daily
+// event log with their own timestamp, without raising alerts.
+void CheckSystemEvents(bool initOnly, bool catchUp = false) {
     double maxNvmeCur = 0.0;
     for (const auto& d : g_nvmeDrives) if (d.online && d.currentC > maxNvmeCur) maxNvmeCur = d.currentC;
 
-    EVT_HANDLE hWhea = EvtQuery(NULL, L"System", L"*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and (EventID=17)]]", EvtQueryChannelPath | EvtQueryReverseDirection);
-    if (hWhea) {
-        EVT_HANDLE events[5];
-        DWORD returned = 0;
-        if (EvtNext(hWhea, 5, events, 500, 0, &returned)) {
-            for (int i = (int)returned - 1; i >= 0; i--) {
-                DWORD bufUsed = 0, propCount = 0;
-                EvtRender(NULL, events[i], EvtRenderEventXml, 0, NULL, &bufUsed, &propCount);
-                std::vector<wchar_t> xmlBuf(bufUsed / sizeof(wchar_t) + 1, 0);
-                if (EvtRender(NULL, events[i], EvtRenderEventXml, bufUsed, xmlBuf.data(), &bufUsed, &propCount)) {
-                    std::wstring xml(xmlBuf.data());
-                    ULONGLONG recId = 0;
-                    size_t p1 = xml.find(L"<EventRecordID>");
-                    size_t p2 = xml.find(L"</EventRecordID>");
-                    if (p1 != std::wstring::npos && p2 != std::wstring::npos) {
-                        recId = std::stoull(xml.substr(p1 + 15, p2 - (p1 + 15)));
-                    }
-
-                    if (initOnly) {
-                        if (recId > g_corteWheaId) {
-                            g_corteWheaId = recId;
-                            SaveWheaRecordId(recId);
-                        }
-                    } else if (recId > g_corteWheaId) {
-                        g_corteWheaId = recId;
-                        SaveWheaRecordId(recId);
-
-                        WheaDeviceInfo dev = ExtractWheaPciDevice(xml);
-                        if (!IsWheaDeviceIgnored(dev.venDevTag)) {
-                            g_novosWhea++;
-                            g_wheaState = StatusState::Event;
-                            g_wheaTimeStr = GetTimestamp(L"TIME");
-                            g_wheaLastRecId = recId;
-                            g_wheaLastDev = dev;
-
-                            std::wstring fullTs = GetTimestamp(L"FULL");
-                            std::wstring devName = !dev.friendlyName.empty() ? dev.friendlyName : L"PCIe Device";
-                            g_sessionWheaHistory.push_back({ fullTs, recId, dev.venDevTag, devName, dev.aerSummary, dev.linkInfo });
-
-                            std::wstring devSummary = devName + L" (" + (!dev.venDevTag.empty() ? dev.venDevTag : L"N/A") + L") | " + dev.aerSummary;
-                            AppendLog(L"[" + fullTs + L"] [WHEA ID 17] RecordId " + std::to_wstring(recId) + L" | " + devSummary);
-                            UpdateSystemTray(true, L().trayBalloonWheaTitle, devSummary.c_str(), NIIF_ERROR);
-                            DispatchFleetAlertAsync(L"WHEA_PCIe_ID17", L"CRITICAL", devSummary, dev.venDevTag,
-                                                    g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current, maxNvmeCur);
-                            if (g_cfg.enableBeep) Beep(1000, 300);
-                        }
-                    }
-                }
-                EvtClose(events[i]);
-            }
+    // If the System log was cleared, record IDs restart below the saved cut-off: rebase on the newest.
+    auto rebaseCut = [&](const std::vector<std::wstring>& list, ULONGLONG& cut) {
+        if (catchUp && !list.empty()) {
+            ULONGLONG newest = XmlRecordId(list.back());
+            if (newest < cut) cut = newest;
         }
-        EvtClose(hWhea);
+    };
+
+    std::vector<std::wstring> wheaXml = QueryNewestEventsXml(L"*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and (EventID=17)]]", 5);
+    rebaseCut(wheaXml, g_corteWheaId);
+    for (const std::wstring& xml : wheaXml) {
+        ULONGLONG recId = XmlRecordId(xml);
+        if (recId <= g_corteWheaId) continue;
+        ULONGLONG prevCut = g_corteWheaId;
+        g_corteWheaId = recId;
+        SaveWheaRecordId(recId);
+
+        if (initOnly) {
+            if (catchUp && prevCut != 0) {   // prevCut == 0: first run ever, do not import old history
+                WheaDeviceInfo dev = ExtractWheaPciDevice(xml);
+                std::wstring devName = !dev.friendlyName.empty() ? dev.friendlyName : L"PCIe Device";
+                SYSTEMTIME evSt;
+                if (!XmlEventLocalTime(xml, evSt)) GetLocalTime(&evSt);
+                bool ign = IsWheaDeviceIgnored(dev.venDevTag);
+                LogEventAt(evSt, ign ? L"INFO" : L"ERROR", L"WHEA",
+                           std::wstring(ign ? L"[ignored device] " : L"") + L"WHEA ID 17 RecordId " + std::to_wstring(recId) +
+                           L" | " + devName + L" (" + (!dev.venDevTag.empty() ? dev.venDevTag : L"N/A") + L") | " +
+                           dev.aerSummary + L" | raised while WheaSentinel was not running");
+            }
+            continue;
+        }
+
+        WheaDeviceInfo dev = ExtractWheaPciDevice(xml);
+        std::wstring devName = !dev.friendlyName.empty() ? dev.friendlyName : L"PCIe Device";
+        std::wstring devSummary = devName + L" (" + (!dev.venDevTag.empty() ? dev.venDevTag : L"N/A") + L") | " + dev.aerSummary;
+        if (IsWheaDeviceIgnored(dev.venDevTag)) {
+            LogEvent(L"INFO", L"WHEA", L"[ignored device] WHEA ID 17 RecordId " + std::to_wstring(recId) + L" | " + devSummary);
+            continue;
+        }
+        g_novosWhea++;
+        g_wheaState = StatusState::Event;
+        g_wheaTimeStr = GetTimestamp(L"TIME");
+        g_wheaLastRecId = recId;
+        g_wheaLastDev = dev;
+
+        std::wstring fullTs = GetTimestamp(L"FULL");
+        g_sessionWheaHistory.push_back({ fullTs, recId, dev.venDevTag, devName, dev.aerSummary, dev.linkInfo });
+        LogEvent(L"ERROR", L"WHEA", L"WHEA ID 17 RecordId " + std::to_wstring(recId) + L" | " + devSummary +
+                 (dev.linkInfo.empty() ? L"" : (L" | " + dev.linkInfo)));
+        UpdateSystemTray(true, L().trayBalloonWheaTitle, devSummary.c_str(), NIIF_ERROR);
+        DispatchFleetAlertAsync(L"WHEA_PCIe_ID17", L"CRITICAL", devSummary, dev.venDevTag,
+                                g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current, maxNvmeCur);
+        if (g_cfg.enableBeep) Beep(1000, 300);
     }
 
-    EVT_HANDLE hCrit = EvtQuery(NULL, L"System", L"*[System[(Level=1)]]", EvtQueryChannelPath | EvtQueryReverseDirection);
-    if (hCrit) {
-        EVT_HANDLE ev = NULL;
-        DWORD returned = 0;
-        if (EvtNext(hCrit, 1, &ev, 500, 0, &returned) && returned == 1) {
-            DWORD bufUsed = 0, propCount = 0;
-            EvtRender(NULL, ev, EvtRenderEventXml, 0, NULL, &bufUsed, &propCount);
-            std::vector<wchar_t> xmlBuf(bufUsed / sizeof(wchar_t) + 1, 0);
-            if (EvtRender(NULL, ev, EvtRenderEventXml, bufUsed, xmlBuf.data(), &bufUsed, &propCount)) {
-                std::wstring xml(xmlBuf.data());
-                ULONGLONG recId = 0;
-                size_t p1 = xml.find(L"<EventRecordID>");
-                size_t p2 = xml.find(L"</EventRecordID>");
-                if (p1 != std::wstring::npos && p2 != std::wstring::npos) {
-                    recId = std::stoull(xml.substr(p1 + 15, p2 - (p1 + 15)));
-                }
-                if (initOnly) {
-                    g_corteCritId = recId;
-                } else if (recId > g_corteCritId) {
-                    g_corteCritId = recId;
-                    g_novosCrit++;
-                    g_critState = StatusState::Event;
-                    g_critTimeStr = GetTimestamp(L"TIME");
-                    g_critLastRecId = recId;
-                    AppendLog(L"[" + GetTimestamp(L"FULL") + L"] [CRITICAL] RecordId " + std::to_wstring(recId));
-                    UpdateSystemTray(true, L().trayBalloonWheaTitle, L"System Critical Event (Level 1)", NIIF_ERROR);
-                    DispatchFleetAlertAsync(L"SYSTEM_CRITICAL_LEVEL1", L"CRITICAL",
-                                            L"Windows System Critical Event (RecordId " + std::to_wstring(recId) + L")",
-                                            L"SYSTEM", g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current, maxNvmeCur);
-                    if (g_cfg.enableBeep) Beep(750, 450);
-                }
+    std::vector<std::wstring> critXml = QueryNewestEventsXml(L"*[System[(Level=1)]]", 10);
+    rebaseCut(critXml, g_corteCritId);
+    for (const std::wstring& xml : critXml) {
+        ULONGLONG recId = XmlRecordId(xml);
+        if (recId <= g_corteCritId) continue;
+        ULONGLONG prevCut = g_corteCritId;
+        g_corteCritId = recId;
+        SaveCritRecordId(recId);
+
+        std::wstring provider = XmlAttr(xml, L"Provider Name=");
+        std::wstring evId = XmlTagText(xml, L"<EventID", L"</EventID>");
+        std::wstring desc = L"Level 1 RecordId " + std::to_wstring(recId) + L" | " +
+                            (provider.empty() ? L"Unknown provider" : provider) + L" Event ID " + (evId.empty() ? L"?" : evId);
+
+        if (initOnly) {
+            if (catchUp && prevCut != 0) {
+                SYSTEMTIME evSt;
+                if (!XmlEventLocalTime(xml, evSt)) GetLocalTime(&evSt);
+                LogEventAt(evSt, L"CRIT", L"SYSTEM", desc + L" | raised while WheaSentinel was not running");
             }
-            EvtClose(ev);
+            continue;
         }
-        EvtClose(hCrit);
+
+        g_novosCrit++;
+        g_critState = StatusState::Event;
+        g_critTimeStr = GetTimestamp(L"TIME");
+        g_critLastRecId = recId;
+        LogEvent(L"CRIT", L"SYSTEM", desc);
+        UpdateSystemTray(true, L().trayBalloonWheaTitle, L"System Critical Event (Level 1)", NIIF_ERROR);
+        DispatchFleetAlertAsync(L"SYSTEM_CRITICAL_LEVEL1", L"CRITICAL",
+                                L"Windows System Critical Event (RecordId " + std::to_wstring(recId) + L")",
+                                L"SYSTEM", g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current, maxNvmeCur);
+        if (g_cfg.enableBeep) Beep(750, 450);
     }
 }
 
@@ -2984,7 +3478,66 @@ void ApplyLanguageUI() {
     InvalidateRect(g_hwndMain, NULL, FALSE);
 }
 
+// v2.3.0: edge-triggered thermal / throttling entries for the daily event log
+// (independent of the tray balloon flag, which "Clear" and Settings reset).
+bool g_thermLogActive = false;
+ULONGLONG g_thermLogStartMs = 0;
+double g_thermLogPeakCpu = 0.0, g_thermLogPeakGpu = 0.0, g_thermLogPeakNvme = 0.0;
+bool g_throttleLogActive = false;
+ULONGLONG g_throttleLogStartMs = 0;
+
+std::wstring FormatDurationW(ULONGLONG ms) {
+    ULONGLONG s = ms / 1000;
+    wchar_t b[48];
+    if (s >= 3600) swprintf_s(b, L"%lluh %02llum %02llus", s / 3600, (s / 60) % 60, s % 60);
+    else           swprintf_s(b, L"%llum %02llus", s / 60, s % 60);
+    return b;
+}
+
+void LogThermalAndThrottleEdges(bool isOverheating, double maxNvmeCur) {
+    double cpuNow = g_cpuTemp.hasValue ? std::max(g_cpuTemp.current, g_hotspotTempC) : 0.0;
+    double gpuNow = g_gpuTemp.hasValue ? g_gpuTemp.current : 0.0;
+    ULONGLONG now = GetTickCount64();
+    if (isOverheating && !g_thermLogActive) {
+        g_thermLogActive = true;
+        g_thermLogStartMs = now;
+        g_thermLogPeakCpu = cpuNow; g_thermLogPeakGpu = gpuNow; g_thermLogPeakNvme = maxNvmeCur;
+        std::wstring who;
+        if (g_cpuTemp.hasValue && cpuNow >= g_cfg.cpuAlertC) who += L" CPU";
+        if (g_gpuTemp.hasValue && gpuNow >= g_cfg.gpuAlertC) who += L" GPU";
+        if (maxNvmeCur >= g_cfg.nvmeAlertC) who += L" NVMe";
+        wchar_t msg[256];
+        swprintf_s(msg, L"Threshold exceeded:%s | CPU %.0f C (hotspot %.0f C, limit %.0f) | GPU %.0f C (limit %.0f) | NVMe %.0f C (limit %.0f)",
+                   who.c_str(), g_cpuTemp.current, g_hotspotTempC, g_cfg.cpuAlertC, gpuNow, g_cfg.gpuAlertC, maxNvmeCur, g_cfg.nvmeAlertC);
+        LogEvent(L"WARN", L"THERMAL", msg);
+    } else if (isOverheating) {
+        g_thermLogPeakCpu = std::max(g_thermLogPeakCpu, cpuNow);
+        g_thermLogPeakGpu = std::max(g_thermLogPeakGpu, gpuNow);
+        g_thermLogPeakNvme = std::max(g_thermLogPeakNvme, maxNvmeCur);
+    } else if (g_thermLogActive) {
+        g_thermLogActive = false;
+        wchar_t msg[200];
+        swprintf_s(msg, L"Back below thresholds after %s | peaks: CPU %.0f C, GPU %.0f C, NVMe %.0f C",
+                   FormatDurationW(now - g_thermLogStartMs).c_str(), g_thermLogPeakCpu, g_thermLogPeakGpu, g_thermLogPeakNvme);
+        LogEvent(L"INFO", L"THERMAL", msg);
+    }
+
+    if (g_cpuThrottling && !g_throttleLogActive) {
+        g_throttleLogActive = true;
+        g_throttleLogStartMs = now;
+        wchar_t msg[160];
+        swprintf_s(msg, L"CPU thermal throttling / PROCHOT active | package %.0f C, hotspot %.0f C (%s)",
+                   g_cpuTemp.current, g_hotspotTempC, g_hotspotCoreLabel.empty() ? L"N/A" : g_hotspotCoreLabel.c_str());
+        LogEvent(L"WARN", L"THROTTLE", msg);
+    } else if (!g_cpuThrottling && g_throttleLogActive) {
+        g_throttleLogActive = false;
+        LogEvent(L"INFO", L"THROTTLE", L"CPU throttling / PROCHOT cleared after " + FormatDurationW(now - g_throttleLogStartMs));
+    }
+}
+
 void TickMonitor() {
+    if (TodayYmd() != g_lastPurgeYmd) PurgeOldEventLogs();   // midnight: apply retention
+
     double tCpu = 0.0;
     if (ReadCpuTempPawnIo(tCpu)) g_cpuTemp.Add(tCpu);
 
@@ -3021,6 +3574,7 @@ void TickMonitor() {
                          (g_gpuTemp.hasValue && g_gpuTemp.current >= g_cfg.gpuAlertC) ||
                          (maxNvmeCur >= g_cfg.nvmeAlertC);
     bool isAlert = (g_novosWhea > 0) || (g_novosCrit > 0) || isOverheating;
+    LogThermalAndThrottleEdges(isOverheating, maxNvmeCur);
 
     if (isOverheating && !g_thermalBalloonSent) {
         g_thermalBalloonSent = true;
@@ -3302,6 +3856,8 @@ void PaintWindow(HWND hwnd) {
 }
 
 void ClearAllAlerts(HWND hwnd) {
+    LogEvent(L"INFO", L"USER", L"Alerts cleared by the user (WHEA " + std::to_wstring(g_novosWhea) +
+             L", critical " + std::to_wstring(g_novosCrit) + L"); session min / max reset");
     g_novosWhea = 0;
     g_novosCrit = 0;
     g_cpuTemp.Reset();
@@ -3318,11 +3874,12 @@ void ClearAllAlerts(HWND hwnd) {
     InvalidateRect(hwnd, NULL, FALSE);
 }
 
-void OpenEventLogFile() {
-    if (GetFileAttributesW(LOG_PATH) == INVALID_FILE_ATTRIBUTES) {
-        AppendLog(L"[" + GetTimestamp(L"FULL") + L"] " + std::wstring(L().logCreatedMsg));
+void OpenEventLogFile() {   // v2.3.0: today's daily event log
+    std::wstring path = EventLogPath(TodayYmd());
+    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        LogEvent(L"INFO", L"APP", L().logCreatedMsg);
     }
-    ShellExecuteW(NULL, L"open", L"notepad.exe", LOG_PATH, NULL, SW_SHOWNORMAL);
+    ShellExecuteW(NULL, L"open", L"notepad.exe", path.c_str(), NULL, SW_SHOWNORMAL);
 }
 
 void ToggleWindowVisibility(HWND hwnd) {
@@ -3382,6 +3939,7 @@ void ShowTrayContextMenu(HWND hwnd) {
 #define IDC_SET_HOST        1016
 #define IDC_SET_PORT        1017
 #define IDC_SET_CHARTS      1018
+#define IDC_SET_LOGDAYS     1019
 #define IDC_SET_OPENINI     1102
 
 struct SettingsText {
@@ -3403,6 +3961,7 @@ struct SettingsText {
     const wchar_t* grpTelemetry;
     const wchar_t* chkCsv;
     const wchar_t* lblCsvInt;
+    const wchar_t* lblLogDays;
     const wchar_t* grpFleet;
     const wchar_t* chkWebhook;
     const wchar_t* lblUrl;
@@ -3419,7 +3978,7 @@ struct SettingsText {
 };
 
 const SettingsText SETTINGS_PT = {
-    L"Configura\u00e7\u00f5es \u2014 WheaSentinel v2.2.1",
+    L"Configura\u00e7\u00f5es \u2014 WheaSentinel v2.3.0",
     L"Limiares e Leitura [Thresholds]",
     L"Intervalo de leitura (ms, 500\u201310000)",
     L"Alerta de CPU (\u00b0C, 50\u2013115)",
@@ -3437,6 +3996,7 @@ const SettingsText SETTINGS_PT = {
     L"Telemetria [Telemetry]",
     L"Grava\u00e7\u00e3o cont\u00ednua em CSV",
     L"Intervalo do CSV (s, 1\u20133600)",
+    L"Reten\u00e7\u00e3o do log di\u00e1rio (dias, 0 = sempre)",
     L"Encaminhamento para Frotas [Fleet]",
     L"Enviar Webhook JSON (HTTP / HTTPS)",
     L"URL:",
@@ -3453,7 +4013,7 @@ const SettingsText SETTINGS_PT = {
 };
 
 const SettingsText SETTINGS_EN = {
-    L"Settings \u2014 WheaSentinel v2.2.1",
+    L"Settings \u2014 WheaSentinel v2.3.0",
     L"Thresholds & Polling [Thresholds]",
     L"Polling interval (ms, 500\u201310000)",
     L"CPU alert (\u00b0C, 50\u2013115)",
@@ -3471,6 +4031,7 @@ const SettingsText SETTINGS_EN = {
     L"Telemetry [Telemetry]",
     L"Continuous CSV telemetry log",
     L"CSV interval (s, 1\u20133600)",
+    L"Daily event log retention (days, 0 = forever)",
     L"Fleet Forwarding [Fleet]",
     L"Send JSON Webhook (HTTP / HTTPS)",
     L"URL:",
@@ -3559,6 +4120,7 @@ bool SaveSettingsFromModal(HWND dlg) {
     nc.enableTrayBalloons = IsChecked(dlg, IDC_SET_BALLOONS);
     nc.enableCsvLog   = IsChecked(dlg, IDC_SET_CSV);
     nc.csvIntervalSec = GetCtrlInt(dlg, IDC_SET_CSVINT, 5, 1, 3600);
+    nc.logRetentionDays = GetCtrlInt(dlg, IDC_SET_LOGDAYS, 30, 0, 3650);
     nc.enableWebhook  = IsChecked(dlg, IDC_SET_WEBHOOK);
     nc.webhookUrl     = GetCtrlText(dlg, IDC_SET_URL);
     nc.enableSyslog   = IsChecked(dlg, IDC_SET_SYSLOG);
@@ -3598,6 +4160,7 @@ bool SaveSettingsFromModal(HWND dlg) {
     WriteIniInt(L"Alerts", L"EnableTrayBalloons", nc.enableTrayBalloons ? 1 : 0, ini);
     WriteIniInt(L"Telemetry", L"EnableCsvLog",   nc.enableCsvLog ? 1 : 0, ini);
     WriteIniInt(L"Telemetry", L"CsvIntervalSec", nc.csvIntervalSec, ini);
+    WriteIniInt(L"Logs", L"RetentionDays", nc.logRetentionDays, ini);
     WriteIniInt(L"Fleet", L"EnableWebhook", nc.enableWebhook ? 1 : 0, ini);
     WritePrivateProfileStringW(L"Fleet", L"WebhookUrl", nc.webhookUrl.c_str(), ini.c_str());
     WriteIniInt(L"Fleet", L"EnableSyslog", nc.enableSyslog ? 1 : 0, ini);
@@ -3606,6 +4169,8 @@ bool SaveSettingsFromModal(HWND dlg) {
 
     LoadOrCreateConfig();          // single source of truth: re-read what was persisted
     ApplyRuntimeConfig(g_hwndMain);
+    LogEvent(L"INFO", L"CONFIG", L"Settings saved from the Settings modal: " + ini);
+    PurgeOldEventLogs();           // a shorter retention applies right away
     return true;
 }
 
@@ -3653,11 +4218,13 @@ void BuildSettingsControls(HWND dlg) {
     y += 84;
 
     // [Telemetry]
-    AddSetCtrl(dlg, L"BUTTON", t.grpTelemetry, BS_GROUPBOX, GX, y, GW, 80, -1);
+    AddSetCtrl(dlg, L"BUTTON", t.grpTelemetry, BS_GROUPBOX, GX, y, GW, 108, -1);
     AddSetCtrl(dlg, L"BUTTON", t.chkCsv, CHK, LX, y + 22, 380, 22, IDC_SET_CSV);
     AddSetCtrl(dlg, L"STATIC", t.lblCsvInt, 0, LX, y + 52, LW, 20, -1);
     AddSetCtrl(dlg, L"EDIT",   L"", NUM, EX, y + 50, EW, RH, IDC_SET_CSVINT, WS_EX_CLIENTEDGE);
-    y += 88;
+    AddSetCtrl(dlg, L"STATIC", t.lblLogDays, 0, LX, y + 80, LW, 20, -1);   // v2.3.0: [Logs] RetentionDays
+    AddSetCtrl(dlg, L"EDIT",   L"", NUM, EX, y + 78, EW, RH, IDC_SET_LOGDAYS, WS_EX_CLIENTEDGE);
+    y += 116;
 
     // [Fleet]
     AddSetCtrl(dlg, L"BUTTON", t.grpFleet, BS_GROUPBOX, GX, y, GW, 136, -1);
@@ -3697,6 +4264,7 @@ void BuildSettingsControls(HWND dlg) {
     CheckDlgButton(dlg, IDC_SET_BALLOONS, g_cfg.enableTrayBalloons ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(dlg, IDC_SET_CSV,      g_cfg.enableCsvLog ? BST_CHECKED : BST_UNCHECKED);
     SetCtrlInt(dlg, IDC_SET_CSVINT, g_cfg.csvIntervalSec);
+    SetCtrlInt(dlg, IDC_SET_LOGDAYS, g_cfg.logRetentionDays);
     CheckDlgButton(dlg, IDC_SET_WEBHOOK,  g_cfg.enableWebhook ? BST_CHECKED : BST_UNCHECKED);
     SetDlgItemTextW(dlg, IDC_SET_URL, g_cfg.webhookUrl.c_str());
     CheckDlgButton(dlg, IDC_SET_SYSLOG,   g_cfg.enableSyslog ? BST_CHECKED : BST_UNCHECKED);
@@ -3789,7 +4357,7 @@ void ShowSettingsModal(HWND owner) {
 
     const DWORD style   = WS_POPUP | WS_CAPTION | WS_SYSMENU;
     const DWORD exStyle = WS_EX_DLGMODALFRAME | WS_EX_TOPMOST | WS_EX_CONTROLPARENT;
-    RECT rc = { 0, 0, 440, 700 };
+    RECT rc = { 0, 0, 440, 728 };
     AdjustWindowRectEx(&rc, style, FALSE, exStyle);
     int w = rc.right - rc.left, h = rc.bottom - rc.top;
 
@@ -3842,6 +4410,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             if (wParam == ID_TIMER) TickMonitor();
             return 0;
 
+        case WM_ENDSESSION:   // v2.3.0: a clean shutdown leaves a trace; a crash or power loss does not
+            if (wParam) LogEvent(L"INFO", L"APP", (lParam & ENDSESSION_LOGOFF) ? L"User signing out: WheaSentinel stopping"
+                                                                                : L"Windows shutting down / restarting: WheaSentinel stopping");
+            return 0;
+
         case WM_TRAYICON:
             if (lParam == WM_LBUTTONDBLCLK) ToggleWindowVisibility(hwnd);
             else if (lParam == WM_RBUTTONUP) ShowTrayContextMenu(hwnd);
@@ -3861,12 +4434,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 case ID_TRAY_OSD:
                     g_cfg.osdMode = !g_cfg.osdMode;
                     WriteIniInt(L"Display", L"OsdMode", g_cfg.osdMode ? 1 : 0, GetConfigIniPath());
+                    LogEvent(L"INFO", L"CONFIG", g_cfg.osdMode ? L"OSD overlay mode enabled" : L"OSD overlay mode disabled");
                     ApplyWindowMode(hwnd);
                     ShowWindow(hwnd, SW_SHOW);
                     break;
                 case ID_TRAY_CSV:
                     g_cfg.enableCsvLog = !g_cfg.enableCsvLog;
                     WriteIniInt(L"Telemetry", L"EnableCsvLog", g_cfg.enableCsvLog ? 1 : 0, GetConfigIniPath());
+                    LogEvent(L"INFO", L"CONFIG", g_cfg.enableCsvLog ? L"Continuous CSV telemetry enabled" : L"Continuous CSV telemetry disabled");
                     g_lastCsvTickMs = 0;
                     InvalidateRect(hwnd, NULL, FALSE);
                     break;
@@ -3878,8 +4453,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     double maxNv = 0.0;
                     for (const auto& d : g_nvmeDrives) if (d.online && d.currentC > maxNv) maxNv = d.currentC;
                     DispatchFleetAlertAsync(L"FLEET_TEST_PING", L"INFO",
-                                            L"WheaSentinel v2.2.1 connectivity test alert",
+                                            L"WheaSentinel v2.3.0 connectivity test alert",
                                             L"TEST_OK", g_cpuTemp.current, g_hotspotTempC, g_gpuTemp.current, maxNv);
+                    LogEvent(L"INFO", L"FLEET", L"Fleet test alert dispatched (Webhook " + std::wstring(g_cfg.enableWebhook ? L"on" : L"off") +
+                             L", Syslog " + std::wstring(g_cfg.enableSyslog ? L"on" : L"off") + L")");
                     break;
                 }
                 case ID_TRAY_CONFIG:
@@ -3891,6 +4468,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     break;
                 case ID_TRAY_RELOAD:
                     LoadOrCreateConfig();
+                    LogEvent(L"INFO", L"CONFIG", L"config.ini reloaded: " + GetConfigIniPath());
                     ApplyRuntimeConfig(hwnd);
                     break;
                 case ID_BTN_LOG:
@@ -3904,6 +4482,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 case ID_TRAY_IGNORE:
                     if (!g_wheaLastDev.venDevTag.empty()) {
                         AddDeviceToIgnoreList(g_wheaLastDev.venDevTag, g_wheaLastDev.friendlyName);
+                        LogEvent(L"INFO", L"USER", L"Device added to whea_ignore.txt: " + g_wheaLastDev.venDevTag +
+                                 L" (" + g_wheaLastDev.friendlyName + L")");
                         g_wheaLastDev = {};
                         ClearAllAlerts(hwnd);
                     }
@@ -3948,6 +4528,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             DeleteObject(g_fontSmall);
             DeleteObject(g_fontTiny);
             ShutdownDayHistory();
+            LogEvent(L"INFO", L"APP", L"WheaSentinel closed");
             PostQuitMessage(0);
             return 0;
     }
@@ -3965,8 +4546,16 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     DiscoverSystemGpus();
     InitPawnIoCpuTelemetry();
     InitGpuThermTelemetry();
+    PurgeOldEventLogs();
     g_corteWheaId = LoadWheaRecordId();
-    CheckSystemEvents(true);
+    g_corteCritId = LoadCritRecordId();
+    CheckSystemEvents(true, true);   // logs WHEA / Level 1 events raised while the app was closed
+    {
+        int cores = 0;
+        for (const auto& c : g_cpuCores) if (c.online) cores++;
+        LogEvent(L"INFO", L"APP", L"WheaSentinel v2.3.0 started | CPU: " + g_cpuBrandStr + L" (" + std::to_wstring(cores) +
+                 L" cores with sensors) | GPUs: " + std::to_wstring(g_gpus.size()) + L" | config: " + GetConfigIniPath());
+    }
 
     if (PdhOpenQueryW(NULL, 0, &g_pdhQuery) == ERROR_SUCCESS) {
         PdhAddEnglishCounterW(g_pdhQuery, L"\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &g_gpuCounter);

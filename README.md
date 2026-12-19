@@ -4,7 +4,7 @@
 
 [![Release](https://img.shields.io/github/v/release/vhpontes/WheaSentinel?color=4fc3f7&label=Release)](https://github.com/vhpontes/WheaSentinel/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20(x64)-0078d7)](#requirements--installation)
-[![Compliance](https://img.shields.io/badge/Audit-SHA--256%20%2B%20SMBIOS-66bb6a)](#key-features-v220)
+[![Compliance](https://img.shields.io/badge/Audit-SHA--256%20%2B%20SMBIOS-66bb6a)](#key-features-v230)
 
 Read this documentation in **[Português do Brasil (README.pt-BR.md)](README.pt-BR.md)** | **[AI Agent Handoff Guide (AI_HANDOFF.md)](AI_HANDOFF.md)**.
 
@@ -15,7 +15,8 @@ Read this documentation in **[Português do Brasil (README.pt-BR.md)](README.pt-
 
 ![WheaSentinel v2.1.0 with 24h charts and the Settings modal (PT-BR UI)](docs/images/wheasentinel-v2.1.0-pt-BR.png)
 
-## Key Features (v2.2.1)
+## Key Features (v2.3.0)
+- **Daily Event Log & Compliance "Event Log" tab (v2.3.0):** One append-only log file per day (`C:\tmp\WheaSentinel_Events_YYYYMMDD.log`) with WHEA, Level 1, thermal, throttling, user and configuration events, configurable retention, and a second tab in the Compliance report to browse days and filter by time range, level, type and text. See [Daily Event Log](#daily-event-log-v230).
 - **24h Day Charts, Expanded View & Throttling Markers:** A 0h–24h chart under each monitored item (CPU load / RAM, CPU, GPU load, GPU and every NVMe drive) with per-minute average and peak, alert-threshold line, WHEA / critical / PROCHOT markers, a daily history CSV that survives restarts, and a click-to-expand window with hover read-out, zoom and previous days. See [24h Day Charts](#24h-day-charts-v210).
 - **Native Win32 Settings Modal & `config.ini`:** View and modify thresholds, polling intervals, display/OSD options, alerts, CSV logging, and fleet alerting directly inside a native dark-themed modal (`Cfg` button or System Tray **Settings (Modal)**) with input validation, instant **Save & Apply**, and `config.ini` persistence.
 - **Per-Core & Hybrid CPU Thermal Telemetry (Intel MSR + AMD Ryzen SMU):** Auto-detects CPU vendor via `__cpuid`, maps physical cores via `GetLogicalProcessorInformationEx`, classifies Intel hybrid cores via `CPUID` leaf `0x1A` (`P-Core` / `E-Core`), polls per-core MSR `0x19C` and AMD Ryzen CCDs (`RyzenSMU.bin`) via signed **PawnIO**, and tracks the real-time **Hotspot Core**.
@@ -24,7 +25,7 @@ Read this documentation in **[Português do Brasil (README.pt-BR.md)](README.pt-
 - **PCIe Device Resolver & AER Diagnostics (WHEA ID 17):** Resolves `VEN_XXXX&DEV_YYYY` names from `HKLM\SYSTEM\CurrentControlSet\Enum\PCI`, decodes PCIe AER error bitmasks, checks link width, and filters `VEN_1002&DEV_AAE0` plus `C:\tmp\whea_ignore.txt`.
 - **SHA-256 Compliance Audit Reports (`Audit`):** Exports self-contained HTML compliance reports (`C:\tmp\WheaSentinel_Compliance_YYYYMMDD_HHMMSS.html`) with SMBIOS firmware details, OS build, UEFI Secure Boot status, thermal policy table, per-core breakdown, WHEA/AER history, and a Windows CNG (`bcrypt.dll`) **SHA-256** integrity seal.
 - **Click-Through OSD, Continuous CSV Recorder & Fleet Alerting:** Toggle borderless click-through OSD mode (`WS_EX_LAYERED | WS_EX_TRANSPARENT`), background CSV telemetry logging (`C:\tmp\WheaSentinel_Telemetry_YYYYMMDD.csv`), and asynchronous JSON Webhook (`winhttp.dll`) + UDP Syslog (`ws2_32.dll`) alert forwarding.
-- **Bilingual UI & Bilingual Setup (`EN` / `PT-BR`):** Instant UI language toggle persisted in Registry and locale-aware setup (`WheaSentinel_Setup_v2.2.1.exe`) with Unicode-safe strings.
+- **Bilingual UI & Bilingual Setup (`EN` / `PT-BR`):** Instant UI language toggle persisted in Registry and locale-aware setup (`WheaSentinel_Setup_v2.3.0.exe`) with Unicode-safe strings.
 
 ## Settings Modal
 Open it with the **`Cfg`** button on the panel (**`Config`** in PT-BR) or with **Settings (Modal)** in the System Tray menu (the tray entry also works in click-through OSD mode). The main panel is disabled while the modal is open.
@@ -34,7 +35,7 @@ Open it with the **`Cfg`** button on the panel (**`Config`** in PT-BR) or with *
 | `[Thresholds]` | Polling interval, CPU / GPU / NVMe alert | 500–10000 ms; 50–115 °C; 50–115 °C; 45–95 °C |
 | `[Display]` | Start minimized, Always on top, Click-through OSD, OSD opacity, 24h charts | opacity 80–255 |
 | `[Alerts]` | Beep on WHEA / critical events, Tray balloons | — |
-| `[Telemetry]` | Continuous CSV log, CSV interval | 1–3600 s |
+| `[Telemetry]` | Continuous CSV log, CSV interval, daily event log retention (`[Logs] RetentionDays`) | 1–3600 s; 0–3650 days (0 = keep forever) |
 | `[Fleet]` | Webhook on/off + URL, Syslog on/off + host + port | URL must start with `http://` or `https://`; port 1–65535 |
 
 - **Save & Apply** (or `Enter`) validates the form, writes every key to the active `config.ini`, reloads it, and applies it live: polling timer, always-on-top / OSD mode, CSV recorder, and fleet forwarding. Out-of-range numbers are clamped to the limits above.
@@ -58,6 +59,32 @@ Each monitored item has a chart of the current day underneath it, from **0h to 2
 - **Expanded view (v2.2.0):** click any chart (the cursor turns into a hand) to open it in a large, resizable window with value and time axes and the day's average and peak. Hover to read the exact minute (time, average, peak, second series, events); use the **mouse wheel** to zoom the time axis from 24h down to 30 minutes, **drag** to pan, **double-click** to see the whole day again and **Esc** to close. **◀ / ▶ / Today** (or the arrow keys) show previous days from the history CSV files.
 - **On / off:** `[Display] ShowDayCharts` or the **24h charts under each item** checkbox in the Settings modal. Charts are always hidden in OSD mode; the panel grows to fit them.
 - **Throttling detection (Intel):** reads the *current* thermal-status and PROCHOT bits (0 and 2) of `IA32_THERM_STATUS` (per core) and `IA32_PACKAGE_THERM_STATUS`. While asserted, the CPU thermometer title shows `| PROCHOT`. AMD Ryzen has no equivalent public register, so no throttling marker is shown there.
+
+## Daily Event Log (v2.3.0)
+Up to v2.2.x, `C:\tmp\historico_erros.log` only received a line when a WHEA ID 17 or Level 1 event happened *while the app was running*. Events raised while it was closed (typically the `Kernel-Power 41` after a crash) were skipped at the next start, and the Compliance report only listed the current session, so the history looked reset on every launch.
+
+From v2.3.0 WheaSentinel writes **one file per day**, never truncated:
+
+```
+C:\tmp\WheaSentinel_Events_YYYYMMDD.log
+2026-12-14 09:12:03 | INFO  | APP      | WheaSentinel v2.3.0 started | CPU: ... | GPUs: 2 | config: ...
+2026-12-14 10:41:27 | ERROR | WHEA     | WHEA ID 17 RecordId 5123 | NVIDIA GeForce RTX 4090 (VEN_10DE&DEV_2684) | ...
+2026-12-14 11:02:55 | WARN  | THERMAL  | Threshold exceeded: CPU | CPU 91 C (hotspot 96 C, limit 85) | ...
+```
+
+| Type | Level | Written when |
+| :--- | :--- | :--- |
+| `APP` | INFO | Start (version, CPU, GPUs, config path), close, Windows shutdown / sign-out, retention clean-up |
+| `WHEA` | ERROR / INFO | WHEA-Logger ID 17 (INFO for devices in the ignore list); events raised while the app was closed are added at the next start with their **original time** |
+| `SYSTEM` | CRIT | Windows Level 1 events (provider + Event ID, e.g. `Kernel-Power` 41), also caught up at start |
+| `THERMAL` | WARN / INFO | A threshold is crossed, and when temperatures go back below it (duration and peaks) |
+| `THROTTLE` | WARN / INFO | Intel PROCHOT / thermal throttling starts and ends (duration) |
+| `USER`, `CONFIG`, `FLEET`, `REPORT` | INFO | Clear, ignore device, Settings saved / reload, CSV / OSD toggles, fleet test, Compliance export (with its SHA-256) |
+
+- **Retention:** `[Logs] RetentionDays` (default `30`, `0` = keep forever, also in the Settings modal) deletes whole days older than the limit at start-up, at midnight and after saving the Settings.
+- **Log button / tray "Open Event Log":** opens today's file in Notepad.
+- **Compliance report:** a new **Event Log** tab embeds the last `[Logs] ReportDays` days (default `14`, 1–90). It offers day navigation (◀ / ▶, list or arrow keys), a **From / To** time range with 6-hour presets, an hourly timeline (click an hour to filter it), CRIT / ERROR / WARN / INFO filters, a type filter, text search with highlighting, per-day counters (WHEA first / last time, thermal alerts, throttling episodes), WHEA rows highlighted in red and **Export filtered CSV**. Everything stays inside the single HTML file and is covered by its SHA-256 seal.
+- The old `historico_erros.log` is no longer written and is left untouched.
 
 ## Configuration (`config.ini`)
 ```ini
@@ -90,12 +117,16 @@ WebhookUrl=
 EnableSyslog=0
 SyslogHost=127.0.0.1
 SyslogPort=514
+
+[Logs]
+RetentionDays=30
+ReportDays=14
 ```
 
 ## Requirements & Installation
-1. **Recommended (Standalone Bilingual Setup):** Download **`WheaSentinel_Setup_v2.2.1.exe`** from the [Latest Release](https://github.com/vhpontes/WheaSentinel/releases/latest) and run as Administrator. It installs to `C:\Program Files\WheaSentinel`, registers the elevated `WheaSentinel_AutoStart` logon task, creates **Start Menu** (`WheaSentinel` folder with app + uninstall links) and **Desktop** shortcuts, and registers WheaSentinel in **Programs and Features** / **Apps & features**. Flags: `/pt`, `/en`, `/quiet`.
+1. **Recommended (Standalone Bilingual Setup):** Download **`WheaSentinel_Setup_v2.3.0.exe`** from the [Latest Release](https://github.com/vhpontes/WheaSentinel/releases/latest) and run as Administrator. It installs to `C:\Program Files\WheaSentinel`, registers the elevated `WheaSentinel_AutoStart` logon task, creates **Start Menu** (`WheaSentinel` folder with app + uninstall links) and **Desktop** shortcuts, and registers WheaSentinel in **Programs and Features** / **Apps & features**. Flags: `/pt`, `/en`, `/quiet`.
    - **Uninstall:** use **Apps & features**, the Start Menu link **Uninstall WheaSentinel**, or run `"C:\Program Files\WheaSentinel\uninstall.exe" /uninstall` (add `/quiet` for silent removal). The PawnIO driver and the reports/logs in `C:\tmp` are kept.
-2. **Portable Execution:** Download **`WheaSentinel_Portable_v2.2.1.zip`** (or extract `WheaSentinel.exe`, `PawnIOLib.dll`, `IntelMSR.bin`, and `RyzenSMU.bin`) into one folder and run `WheaSentinel.exe` elevated. The PawnIO driver must already be installed for CPU temperatures.
+2. **Portable Execution:** Download **`WheaSentinel_Portable_v2.3.0.zip`** (or extract `WheaSentinel.exe`, `PawnIOLib.dll`, `IntelMSR.bin`, and `RyzenSMU.bin`) into one folder and run `WheaSentinel.exe` elevated. The PawnIO driver must already be installed for CPU temperatures.
 
 ## Build from Source (MinGW-w64)
 ```powershell
@@ -105,7 +136,7 @@ g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode WheaSentinel.cpp Wh
 ```powershell
 # Installer (needs WheaSentinel.exe, PawnIOLib.dll, IntelMSR.bin, RyzenSMU.bin in the folder)
 windres installer.rc -O coff -o installer.res
-g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode installer.cpp installer.res -o WheaSentinel_Setup_v2.2.1.exe -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static
+g++ -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode installer.cpp installer.res -o WheaSentinel_Setup_v2.3.0.exe -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static
 ```
 
 ## For Technicians: Troubleshooting
@@ -118,7 +149,7 @@ Run WheaSentinel **as Administrator**. Without elevation the kernel sensors (CPU
 | No GPU temperature | AMD: `atiadlxx.dll`; NVIDIA: `nvml.dll`. Both come with the GPU driver | Update or reinstall the GPU driver. Integrated GPUs only show load. |
 | `NVMe Storage: No S.M.A.R.T. thermal sensor` | Not elevated; the drive sits behind a USB bridge, RAID or Intel RST/VMD controller that does not pass `StorageDeviceTemperatureProperty` | Run elevated; on RST/VMD systems try the Microsoft `stornvme` driver. Versions before v2.1.0 never read NVMe temperatures (wrong property id). |
 | CPU thermometer title shows `\| PROCHOT` / orange columns in the CPU chart | The CPU is thermally throttling right now (Intel) | Check cooling, paste, fan curves and power limits. |
-| Red columns in the charts / `WHEA PCIe (ID 17)` alert | A PCIe AER error was logged | Open **Log** or export the **Compliance** report: it names the device (`VEN_XXXX&DEV_YYYY`), the AER bits and the link width. Reseat the card / riser, test another slot, update chipset drivers and BIOS. |
+| Red columns in the charts / `WHEA PCIe (ID 17)` alert | A PCIe AER error was logged | Open **Log** or export the **Compliance** report (**Event Log** tab for previous days): it names the device (`VEN_XXXX&DEV_YYYY`), the AER bits and the link width. Reseat the card / riser, test another slot, update chipset drivers and BIOS. |
 | Purple columns / `System (Critical)` alert | `Kernel-Power 41` or `BugCheck` (unexpected shutdown / BSOD) | Correlate the time with the temperature and WHEA charts of the same minute. |
 | A device floods WHEA alerts and is known to be harmless | — | Tray menu **Ignore Device (VEN_XXXX&DEV_YYYY)**; the list lives in `C:\tmp\whea_ignore.txt`. |
 
@@ -129,13 +160,15 @@ Run WheaSentinel **as Administrator**. Without elevation the kernel sensors (CPU
 | `C:\tmp\WheaSentinel_History_YYYYMMDD.csv` | Per-minute average / peak of every series and the event bitmask (`1` WHEA, `2` critical, `4` throttling) used by the 24h charts |
 | `C:\tmp\WheaSentinel_Telemetry_YYYYMMDD.csv` | Continuous telemetry when **CSV** is enabled |
 | `C:\tmp\WheaSentinel_Compliance_YYYYMMDD_HHMMSS.html` | Compliance report with SHA-256 seal |
-| `C:\tmp\historico_erros.log` | WHEA / critical event log |
+| `C:\tmp\WheaSentinel_Events_YYYYMMDD.log` | Daily event log (v2.3.0), see [Daily Event Log](#daily-event-log-v230) |
+| `C:\tmp\ultimo_recordid_whea.txt`, `ultimo_recordid_crit.txt` | Last WHEA / Level 1 record seen, used to catch up on events raised while the app was closed |
+| `C:\tmp\historico_erros.log` | Legacy event log (up to v2.2.x, no longer written) |
 | `C:\tmp\whea_ignore.txt` | Ignored PCIe devices |
 
 ### Verifying a download
 Every release lists the SHA-256 of each file in `SHA256SUMS.txt` and in the release notes. In PowerShell:
 ```powershell
-Get-FileHash .\WheaSentinel_Setup_v2.2.1.exe -Algorithm SHA256
+Get-FileHash .\WheaSentinel_Setup_v2.3.0.exe -Algorithm SHA256
 ```
 
 ## Tested Hardware

@@ -2,6 +2,19 @@
 
 All notable changes to **WheaSentinel** are documented in this file.
 
+## [v2.3.0] - 2026-12-14
+### Added
+- **Daily event log:** one append-only file per day, `C:\tmp\WheaSentinel_Events_YYYYMMDD.log`, line format `YYYY-MM-DD HH:MM:SS | LEVEL | TYPE | message`. Records app start / close / Windows shutdown, WHEA ID 17 (ignored devices as INFO), Windows Level 1 events with provider and Event ID, thermal threshold crossings and recoveries (duration, peaks), Intel PROCHOT start / end, Clear, ignore device, Settings / config changes, fleet test and Compliance export (with its SHA-256). See ADR-013.
+- **Events raised while the app was closed** (e.g. `Kernel-Power 41` after a crash) are written at the next start with their original time. The Level 1 cut-off is now persisted in `C:\tmp\ultimo_recordid_crit.txt`.
+- **`[Logs] RetentionDays`** (default `30`, `0` = keep forever), also in the Settings modal: whole days older than the limit are deleted at start-up, at midnight and after saving the Settings. **`[Logs] ReportDays`** (default `14`, 1–90) sets how many days go into the Compliance report.
+- **Compliance report "Event Log" tab:** the report now has **Audit Report** and **Event Log** tabs. The new tab navigates between days (◀ / ▶, list, arrow keys), filters by **From / To** time range (with 6-hour presets), level, type and text, shows per-day counters and an hourly timeline (click an hour to filter it), highlights WHEA rows and exports the filtered rows to CSV. The embedded logs are covered by the SHA-256 seal.
+
+### Changed
+- The **Log** button and the tray **Open Event Log** item open today's daily file. `C:\tmp\historico_erros.log` is no longer written (it is kept as is).
+- Level 1 events are read up to 10 per poll instead of 1, so several critical events between two polls are all counted and logged.
+- Settings modal: new **Daily event log retention** field in the Telemetry group (window 28 px taller).
+- Version strings bumped to `2.3.0`.
+
 ## [v2.2.1] - 2026-12-09
 ### Fixed
 - **`libwinpthread-1.dll` not found on launch:** the release `WheaSentinel.exe` built by CI since the v2.1.0 history writer was linked only with `-static-libgcc -static-libstdc++`, so the MSYS2 UCRT64 toolchain left a dynamic import of `libwinpthread-1.dll`, which is not shipped. On a clean PC the app failed to start right after installation. The app is now linked with `-static`, like the installer, and needs no MinGW runtime DLL.

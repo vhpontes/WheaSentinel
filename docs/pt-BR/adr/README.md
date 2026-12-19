@@ -16,3 +16,4 @@ Este diretório documenta as principais decisões de arquitetura do **WheaSentin
 | [ADR-010](ADR-010-atalhos-e-desinstalador-do-instalador.md) | Atalhos Nativos, Registro em Programas e Recursos e Desinstalador por Autocópia | Aceito |
 | [ADR-011](ADR-011-graficos-de-24h-e-historico-por-minuto.md) | Gráficos de 24h com Histórico por Minuto e Marcas de Throttling | Aceito |
 | [ADR-012](ADR-012-janela-ampliada-de-graficos.md) | Janela Ampliada de Gráficos com Leitura por Minuto, Zoom e Dias Anteriores | Aceito |
+| [ADR-013](ADR-013-log-de-eventos-diario-e-aba-no-compliance.md) | Arquivos de Log de Eventos Diários com Retenção e Aba "Event Log" no Relatório de Compliance | Aceito |
