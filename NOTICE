@@ -1,0 +1,11 @@
+WheaSentinel
+Copyright 2026 Victor Hugo Manata Pontes — M-Labs (Powered by MANATA)
+
+This product includes software developed by Victor Hugo Manata Pontes
+(M-Labs / MANATA), licensed under the Apache License, Version 2.0
+(see LICENSE).
+
+Third-party components redistributed with WheaSentinel releases (PawnIOLib.dll,
+IntelMSR.bin, RyzenSMU.bin) and components it installs or loads at run time
+(PawnIO driver, GPU vendor libraries) keep their own licences. See
+THIRD_PARTY_NOTICES.md.
