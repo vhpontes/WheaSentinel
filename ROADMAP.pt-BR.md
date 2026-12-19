@@ -18,7 +18,7 @@
 - [x] **v2.2.0 — Janela Ampliada de Gráficos:** Visão ampliada (clique) de qualquer gráfico de 24h com leitura por minuto ao passar o mouse, zoom pela roda, arrastar para mover e navegação pelos dias anteriores.
 - [x] **v2.2.1 — Build de Release Autocontido:** Link estático do runtime MinGW (corrige o erro de `libwinpthread-1.dll` ao abrir) e verificação no CI que rejeita binários que importem DLLs do runtime MinGW.
 - [x] **v2.3.0 — Log de Eventos Diário e Aba de Logs no Compliance:** Um arquivo de log de eventos por dia com retenção, recuperação de eventos WHEA / Nível 1 ocorridos com o programa fechado e uma aba **Event Log** no relatório de Compliance com navegação entre dias, filtros de faixa de horário, nível, tipo e texto, linha do tempo por hora e exportação CSV.
-- [ ] **v2.4.0 — Pacote Automatizado de Evidências de Compliance:** Exportação opcional de pacote consolidado com relatório HTML, manifesto SHA-256, recorte CSV e log filtrado.
+- [x] **v2.4.0 — Exportação do Pacote de Evidências de Compliance:** ZIP em um clique com o relatório HTML selado, um resumo `bundle.json`, o recorte do CSV de telemetria, o histórico por minuto e os logs de eventos diários das últimas *N* horas, o log System filtrado (WHEA, Kernel-Power 41, BugCheck, críticos) e um manifesto `SHA256SUMS.txt`.
 
 ---
 *Mantido por Victor Hugo Manata Pontes — M-Labs (Powered by MANATA).*

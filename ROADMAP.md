@@ -18,7 +18,7 @@
 - [x] **v2.2.0 — Expanded Chart Window:** Click-to-expand view of any 24h chart with hover read-out, mouse-wheel zoom, drag-to-pan and navigation to previous days.
 - [x] **v2.2.1 — Self-Contained Release Build:** Static link of the MinGW runtime (`libwinpthread-1.dll` launch error fixed) and a CI check that rejects binaries importing MinGW runtime DLLs.
 - [x] **v2.3.0 — Daily Event Log & Compliance Log Tab:** One event log file per day with retention, catch-up of WHEA / Level 1 events raised while the app was closed, and an **Event Log** tab in the Compliance report with day navigation, time-range, level, type and text filters, hourly timeline and CSV export.
-- [ ] **v2.4.0 — Automated Compliance Bundle Export:** Optional ZIP/JSON evidence bundle combining the HTML compliance report, SHA-256 manifest, CSV telemetry slice, and filtered event log.
+- [x] **v2.4.0 — Compliance Evidence Bundle Export:** One-click ZIP with the sealed HTML report, a `bundle.json` summary, the CSV telemetry slice, minute history and daily event logs for the last *N* hours, the filtered System event log (WHEA, Kernel-Power 41, BugCheck, critical) and a `SHA256SUMS.txt` manifest.
 
 ---
 *Maintained by Victor Hugo Manata Pontes — M-Labs (Powered by MANATA).*
