@@ -1,0 +1,11 @@
+# ADR-015: Detecção de Throttling Térmico da GPU NVIDIA via NVML
+
+- **Status:** Proposto (implementado em branch rascunho, ainda não validado em hardware)
+- **Contexto:** A marca de throttling (`HIST_EV_THROTTLE`, ADR-011) é acionada pelo PROCHOT da Intel desde a v2.1.0, mas uma GPU que reduz o clock por calor ficava invisível nos gráficos e no log de eventos. As CPUs AMD Ryzen não expõem registrador documentado e validado para o mesmo sinal, e não havia hardware AMD para testar uma leitura não documentada do SMU.
+- **Decisão:**
+  1. `ReadGpuThrottle()` (chamada a cada ciclo) lê os motivos de throttling de clock da NVML do dispositivo NVIDIA monitorado. A função é resolvida em tempo de execução (`nvmlDeviceGetCurrentClocksEventReasons`, com fallback para `nvmlDeviceGetCurrentClocksThrottleReasons`) e é opcional: se faltar, nada é reportado.
+  2. Térmico significa slowdown por hardware (`0x08`), slowdown térmico por software (`0x20`) ou slowdown térmico por hardware (`0x40`). Freio de potência (`0x80`), limites de potência e ociosidade não contam.
+  3. Um bit de histórico separado, `HIST_EV_GPU_THROTTLE = 0x08`, mantém eventos de CPU e GPU distinguíveis na coluna `Events` do CSV e no hover do gráfico ampliado (nova string `evGpuThrottle`, EN / PT-BR). As marcas continuam laranja.
+  4. As bordas de início / fim vão para o log de eventos diário como entradas `THROTTLE` (WARN / INFO com duração), como o PROCHOT da Intel.
+- **Alternativas consideradas:** ler registradores SMU da AMD para um flag de PROCHOT ou limite térmico (não documentado, seria chute sem hardware); inferir throttling pela queda de frequência com os contadores PDH `Processor Performance` (não distingue térmico de potência ou política do SO, gerando marcas falsas); reutilizar o bit `4` para a GPU (causas de CPU e GPU ficariam indistinguíveis).
+- **Consequências:** CPUs AMD Ryzen e GPUs AMD continuam sem marca de throttling. O slowdown por hardware (`0x08`) também pode vir de freio de potência em algumas placas, então a marca significa "a GPU foi forçada a reduzir por hardware ou calor", não estritamente causa de temperatura. Arquivos de histórico antigos continuam compatíveis (o bit `8` simplesmente não existe neles).

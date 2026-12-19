@@ -57,10 +57,11 @@ Cada item monitorado tem, logo abaixo, um gráfico do dia atual **de 0h a 24h**,
 
 - **Resolução:** um ponto por minuto (1.440 por dia) com a média e o pico, para não perder picos curtos.
 - **Marcas:** linha vermelha tracejada no limiar de alerta do `config.ini`; colunas verticais onde houve **WHEA ID 17** (vermelho), **evento crítico** (roxo) ou **throttling térmico / PROCHOT da CPU** (laranja, Intel); uma linha azul marca o *agora*. O canto superior direito mostra o pico do dia (vermelho se passou do limiar).
-- **Arquivo de histórico:** cada minuto concluído é gravado em `C:\tmp\WheaSentinel_History_AAAAMMDD.csv` (CSV simples com colunas `_Avg` / `_Max` e uma máscara `Events`: `1` WHEA, `2` crítico, `4` throttling). O arquivo é relido ao abrir o programa, então fechar ou reiniciar mantém o gráfico do dia. À meia-noite começa um dia novo.
+- **Arquivo de histórico:** cada minuto concluído é gravado em `C:\tmp\WheaSentinel_History_AAAAMMDD.csv` (CSV simples com colunas `_Avg` / `_Max` e uma máscara `Events`: `1` WHEA, `2` crítico, `4` throttling da CPU, `8` throttling da GPU). O arquivo é relido ao abrir o programa, então fechar ou reiniciar mantém o gráfico do dia. À meia-noite começa um dia novo.
 - **Visão ampliada (v2.2.0):** clique em qualquer gráfico (o cursor vira uma mão) para abri-lo numa janela grande e redimensionável, com eixos de valor e de hora e a média e o pico do dia. Passe o mouse para ler o minuto exato (hora, média, pico, segunda série, eventos); use a **roda do mouse** para dar zoom no tempo de 24h até 30 minutos, **arraste** para mover, **duplo clique** para voltar ao dia inteiro e **Esc** para fechar. **◀ / ▶ / Hoje** (ou as setas do teclado) mostram os dias anteriores a partir dos CSVs de histórico.
 - **Ligar / desligar:** `[Display] ShowDayCharts` ou a caixa **Gráficos de 24h abaixo de cada item** no modal de configurações. No modo OSD os gráficos ficam sempre escondidos; o painel cresce para acomodá-los.
-- **Detecção de throttling (Intel):** lê os bits *atuais* de status térmico e PROCHOT (0 e 2) do `IA32_THERM_STATUS` (por núcleo) e do `IA32_PACKAGE_THERM_STATUS`. Enquanto estiverem ativos, o título do termômetro da CPU mostra `| PROCHOT`. O AMD Ryzen não tem registrador público equivalente, então lá não aparece marca de throttling.
+- **Detecção de throttling (Intel):** lê os bits *atuais* de status térmico e PROCHOT (0 e 2) do `IA32_THERM_STATUS` (por núcleo) e do `IA32_PACKAGE_THERM_STATUS`. Enquanto estiverem ativos, o título do termômetro da CPU mostra `| PROCHOT`. O AMD Ryzen não tem registrador público equivalente, então lá não aparece marca de throttling da CPU.
+- **Detecção de throttling da GPU (NVIDIA, não lançado):** lê os motivos de throttling de clock *atuais* pela NVML. Slowdown por hardware, slowdown térmico por software e slowdown térmico por hardware desenham uma marca laranja (bit `8` da coluna `Events` do histórico, texto *Throttling térmico da GPU* ao passar o mouse) e geram entradas `THROTTLE` no log. Freio de potência e limites de potência são ignorados. GPUs AMD não são cobertas.
 
 ## Log de Eventos Diário (v2.3.0)
 Até a v2.2.x, o `C:\tmp\historico_erros.log` só recebia uma linha quando um WHEA ID 17 ou evento de Nível 1 acontecia *com o programa aberto*. Eventos gerados com ele fechado (tipicamente o `Kernel-Power 41` depois de um travamento) eram descartados na abertura seguinte, e o relatório de Compliance listava só a sessão atual, por isso o histórico parecia zerar a cada abertura.
@@ -181,7 +182,7 @@ Execute o WheaSentinel **como Administrador**. Sem elevação, os sensores de ke
 | Arquivo | Conteúdo |
 | :--- | :--- |
 | `config.ini` ao lado do `.exe`, senão `C:\tmp\whea_config.ini` | Todas as configurações |
-| `C:\tmp\WheaSentinel_History_AAAAMMDD.csv` | Média / pico por minuto de cada série e a máscara de eventos (`1` WHEA, `2` crítico, `4` throttling) usada nos gráficos de 24h |
+| `C:\tmp\WheaSentinel_History_AAAAMMDD.csv` | Média / pico por minuto de cada série e a máscara de eventos (`1` WHEA, `2` crítico, `4` throttling da CPU, `8` throttling da GPU) usada nos gráficos de 24h |
 | `C:\tmp\WheaSentinel_Telemetry_AAAAMMDD.csv` | Telemetria contínua quando o **CSV** está ligado |
 | `C:\tmp\WheaSentinel_Compliance_AAAAMMDD_HHMMSS.html` | Relatório de Compliance com selo SHA-256 |
 | `C:\tmp\WheaSentinel_Evidence_<HOST>_AAAAMMDD_HHMMSS.zip` (+ `.zip.sha256`) | Pacote de evidências de compliance (v2.4.0), veja [Pacote de Evidências de Compliance](#pacote-de-evidências-de-compliance-v240) |

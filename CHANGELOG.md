@@ -2,6 +2,11 @@
 
 All notable changes to **WheaSentinel** are documented in this file.
 
+## [Unreleased]
+### Added
+- **NVIDIA GPU thermal throttling detection:** the discrete NVIDIA GPU's current clock throttle reasons are read through NVML (`nvmlDeviceGetCurrentClocksEventReasons`, or `nvmlDeviceGetCurrentClocksThrottleReasons` on older drivers). HW slowdown (`0x08`), SW thermal slowdown (`0x20`) and HW thermal slowdown (`0x40`) raise a new orange marker (history `Events` bit `8`), a hover line *GPU thermal throttling* in the expanded chart and `THROTTLE` entries (WARN start / INFO end with duration) in the daily event log. Power brake, power caps and idle are not counted. AMD GPUs (ADL) are not covered. See ADR-015.
+- Intel CPU PROCHOT detection (v2.1.0) is unchanged. AMD Ryzen CPU throttling is still not detected: no validated public register (see ADR-015).
+
 ## [v2.4.0] - 2026-12-14
 ### Added
 - **Compliance evidence bundle (ZIP / JSON):** **Export Evidence Bundle (ZIP)** (menu of the panel's **Compliance** button, and System Tray) writes `C:\tmp\WheaSentinel_Evidence_<HOST>_YYYYMMDD_HHMMSS.zip` with the sealed HTML compliance report, `bundle.json` (schema `wheasentinel.evidence-bundle/1`: host, window, `COMPLIANT` / `ATTENTION_REQUIRED` status, system identity, thresholds, event counts and list, per-file size and SHA-256), the CSV telemetry slice, the per-minute history and the daily event log of each day in the window, the filtered Windows System event log (`event_log.xml`: WHEA-Logger, Kernel-Power 41, BugCheck 1001, Level 1), the PCIe ignore list, and a `SHA256SUMS.txt` manifest.
