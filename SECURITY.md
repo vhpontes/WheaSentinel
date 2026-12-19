@@ -3,7 +3,7 @@
 ## English
 **Supported version:** the latest release on the [Releases page](https://github.com/vhpontes/WheaSentinel/releases/latest). Older versions get no fixes.
 
-**Reporting a vulnerability:** please do not open a public issue with exploit details. Use GitHub's private reporting (**Security → Report a vulnerability** on this repository) if it is available; otherwise open an issue that only says you have a security report, and the maintainer will arrange a private channel.
+**Reporting a vulnerability:** please do not open a public issue with exploit details. Use GitHub's private vulnerability reporting: **Security → Report a vulnerability** on this repository. This is the only supported channel; please do not send details by public issue.
 
 **Scope notes**
 - WheaSentinel runs elevated and uses the third-party signed **PawnIO** kernel driver for CPU sensors. Issues in PawnIO itself belong to its [own project](https://github.com/namazso/PawnIO.Setup).
@@ -13,7 +13,7 @@
 ## Português
 **Versão suportada:** a última release na [página de Releases](https://github.com/vhpontes/WheaSentinel/releases/latest). Versões antigas não recebem correções.
 
-**Como reportar uma vulnerabilidade:** não abra uma issue pública com detalhes de exploração. Use o reporte privado do GitHub (**Security → Report a vulnerability** neste repositório) se estiver disponível; caso contrário, abra uma issue informando apenas que há um reporte de segurança, e o mantenedor combinará um canal privado.
+**Como reportar uma vulnerabilidade:** não abra uma issue pública com detalhes de exploração. Use o reporte privado de vulnerabilidades do GitHub: **Security → Report a vulnerability** neste repositório. Este é o único canal suportado; não envie detalhes por issue pública.
 
 **Observações de escopo**
 - O WheaSentinel roda elevado e usa o driver de kernel assinado de terceiros **PawnIO** para os sensores da CPU. Problemas no próprio PawnIO pertencem ao [projeto dele](https://github.com/namazso/PawnIO.Setup).
