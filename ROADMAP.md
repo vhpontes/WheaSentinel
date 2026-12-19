@@ -20,5 +20,16 @@
 - [x] **v2.3.0 — Daily Event Log & Compliance Log Tab:** One event log file per day with retention, catch-up of WHEA / Level 1 events raised while the app was closed, and an **Event Log** tab in the Compliance report with day navigation, time-range, level, type and text filters, hourly timeline and CSV export.
 - [x] **v2.4.0 — Compliance Evidence Bundle Export:** One-click ZIP with the sealed HTML report, a `bundle.json` summary, the CSV telemetry slice, minute history and daily event logs for the last *N* hours, the filtered System event log (WHEA, Kernel-Power 41, BugCheck, critical) and a `SHA256SUMS.txt` manifest.
 
+## Planned / Under Evaluation
+- [ ] **v2.5.0 — Throttling beyond Intel PROCHOT (proposed):** Intel thermal throttling / PROCHOT is already detected since v2.1.0 (bits 0 and 2 of `IA32_THERM_STATUS` / `IA32_PACKAGE_THERM_STATUS`, the `HIST_EV_THROTTLE` chart marker and `THROTTLE` log entries). The open question is **AMD Ryzen**, which has no equivalent public register and shows no marker today. Scope: investigate whether the existing `RyzenSMU.bin` module or another signed PawnIO module can report a throttle state reliably; ship it only if it can be validated on real AMD hardware, otherwise keep the current "not available on AMD" behaviour documented.
+
+## Pending Validation on Windows
+Items that cannot be confirmed from source alone and need a real Windows PC:
+- [ ] Export an Evidence Bundle (v2.4.0) on a real machine: open the ZIP in Explorer, check `SHA256SUMS.txt` and the `.zip.sha256` sidecar against `Get-FileHash`, and confirm `event_log.xml` content.
+- [ ] Confirm the installed v2.4.0 build starts on a clean PC (no MinGW DLL imports) and that the PawnIO driver is installed by the setup.
+- [ ] Compare the full `IntelMSR.bin` / `RyzenSMU.bin` files with the official PawnIO release hashes (only the AMX part was verified from source).
+- [ ] Throttling marker / `| PROCHOT` title on an Intel machine under a forced thermal load; behaviour on AMD Ryzen.
+- [ ] Enable **Private vulnerability reporting** in the GitHub repository settings so that `SECURITY.md` points to a working channel.
+
 ---
 *Maintained by Victor Hugo Manata Pontes — M-Labs (Powered by MANATA).*
