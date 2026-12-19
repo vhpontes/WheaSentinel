@@ -30,4 +30,6 @@ Report vulnerabilities privately through GitHub: **Security → Report a vulnera
 ## Limits worth knowing
 Windows only; requires Administrator; CPU temperatures need PawnIO (without it the app reports `Sensors: Partial`); hardware coverage is limited to what the maintainer has tested (see the README); no warranty (Apache-2.0).
 
+Security-review answers (provenance, repository controls, limitations): [PARTNER-DUE-DILIGENCE.md](PARTNER-DUE-DILIGENCE.md).
+
 Project: https://github.com/vhpontes/WheaSentinel
