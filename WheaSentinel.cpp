@@ -1249,6 +1249,7 @@ std::wstring ComputeSha256Hex(const std::string& utf8Data) {
 #define ID_BTN_LANG      103
 #define ID_BTN_EXPORT    104
 #define ID_BTN_SETTINGS  105
+#define ID_LANG_BASE     500   // ADR-015: language popup items (ID_LANG_BASE + AppLang index)
 #define ID_TIMER         201
 #define IDI_APP_ICON     1      // WheaSentinel.rc: 1 ICON "WheaSentinel.ico" (v2.0.2)
 #define WM_TRAYICON      (WM_USER + 1)
@@ -1279,7 +1280,22 @@ const COLORREF COL_TEXT      = RGB(234, 234, 234);
 const COLORREF COL_MUTED     = RGB(176, 176, 176);
 const COLORREF COL_DIM       = RGB(130, 130, 130);
 
-enum class AppLang { PT, EN };
+// ADR-015: PT/EN first (legacy registry values), then ES FR DE ZH JA RU.
+// The order must match LANG_PACKS / CHART_PACKS / CHARTDET_PACKS / SETTINGS_PACKS and LANG_INFO.
+enum class AppLang { PT = 0, EN, ES, FR, DE, ZH, JA, RU, COUNT };
+const int LANG_COUNT = (int)AppLang::COUNT;
+struct LangInfo { const wchar_t* code; const wchar_t* nativeName; const wchar_t* uiFont; };
+// uiFont: face for the Win32 UI; CJK gets an explicit face so GDI never falls back to a bitmap font.
+const LangInfo LANG_INFO[LANG_COUNT] = {
+    { L"PT", L"Portugu\u00eas",                   L"Segoe UI" },
+    { L"EN", L"English",                           L"Segoe UI" },
+    { L"ES", L"Espa\u00f1ol",                     L"Segoe UI" },
+    { L"FR", L"Fran\u00e7ais",                    L"Segoe UI" },
+    { L"DE", L"Deutsch",                           L"Segoe UI" },
+    { L"ZH", L"\u7b80\u4f53\u4e2d\u6587",      L"Microsoft YaHei UI" },
+    { L"JA", L"\u65e5\u672c\u8a9e",             L"Yu Gothic UI" },
+    { L"RU", L"\u0420\u0443\u0441\u0441\u043a\u0438\u0439", L"Segoe UI" },
+};
 
 struct LangPack {
     const wchar_t* winTitle;
@@ -1440,8 +1456,328 @@ const LangPack LANG_EN = {
     L"Could not write the evidence bundle to C:\\tmp."
 };
 
+const LangPack LANG_ES = {
+    L"WheaSentinel \u2014 Telemetr\u00eda, Cumplimiento y Flota (v2.4.0)",
+    L"MONITOR DE RENDIMIENTO",
+    L"Sensores: Kernel + GPU",
+    L"Sensores: Parcial",
+    L"CPU Intel MSR",
+    L"CPU AMD SMU",
+    L"Term\u00f3metro %s (ADL)",
+    L"Term\u00f3metro %s (NVML)",
+    L"M\u00edn: %.0f\u00b0  |  Prom: %.1f\u00b0  |  M\u00e1x: %.0f\u00b0",
+    L"Esperando al controlador...",
+    L"SSD NVMe (%s):   %.0f \u00b0C  (M\u00e1x: %.0f \u00b0C)",
+    L"SSD NVMe (%d unidades):   Pico %.0f \u00b0C  (M\u00e1x: %.0f \u00b0C)",
+    L"Almacenamiento NVMe:   Sin sensor t\u00e9rmico S.M.A.R.T.",
+    L"ALERTA WHEA: \u00a1%d error(es) detectado(s)!",
+    L"WHEA PCIe (ID 17): 0 errores nuevos",
+    L"Bus estable (DEV_AAE0 filtrado)",
+    L"CR\u00cdTICO: \u00a1%d fallo(s) del sistema!",
+    L"Sistema (Cr\u00edticos): 0 incidencias",
+    L"Sin fallos de Kernel-Power ni BugCheck",
+    L"Actualizado: %s",
+    L"Iniciando...",
+    L"Log",
+    L"Borrar",
+    L"Cumplim.",
+    L"ES",
+    L"Config",
+    L"Alertas borradas a las %s",
+    L"Monitorizaci\u00f3n limpia",
+    L"[%s] %s (%s)",
+    L"[%s] Error PCIe detectado (RecordId %llu)",
+    L"[%s] Fallo cr\u00edtico (RecordId %llu)",
+    L"[INFO] Archivo de registro creado.",
+    L"Mostrar / Ocultar panel",
+    L"Superposici\u00f3n OSD transparente (clic a trav\u00e9s)",
+    L"Registro CSV continuo de telemetr\u00eda",
+    L"Borrar alertas",
+    L"Ignorar dispositivo (%s)",
+    L"Exportar informe de cumplimiento (HTML)",
+    L"Probar alerta de flota (Webhook / Syslog)",
+    L"Configuraci\u00f3n (ventana)",
+    L"Editar configuraci\u00f3n (config.ini)",
+    L"Recargar config.ini",
+    L"Abrir registro de eventos",
+    L"Salir",
+    L"WheaSentinel \u2014 \u00a1Error de bus PCIe detectado!",
+    L"WheaSentinel \u2014 \u00a1Alerta t\u00e9rmica cr\u00edtica!",
+    L"Exportar paquete de evidencias (ZIP)",
+    L"WheaSentinel \u2014 Paquete de evidencias",
+    L"Paquete de evidencias creado:\n%s\n\nVentana: \u00faltimas %d h\nEventos del sistema: %d\nFilas de telemetr\u00eda CSV: %d\n\nSHA-256 del ZIP:\n%s",
+    L"No se pudo escribir el paquete de evidencias en C:\\tmp."
+};
+
+const LangPack LANG_FR = {
+    L"WheaSentinel \u2014 T\u00e9l\u00e9m\u00e9trie, Conformit\u00e9 et Flotte (v2.4.0)",
+    L"MONITEUR DE PERFORMANCE",
+    L"Capteurs : Noyau + GPU",
+    L"Capteurs : Partiel",
+    L"CPU Intel MSR",
+    L"CPU AMD SMU",
+    L"Thermom\u00e8tre %s (ADL)",
+    L"Thermom\u00e8tre %s (NVML)",
+    L"Min : %.0f\u00b0  |  Moy : %.1f\u00b0  |  Max : %.0f\u00b0",
+    L"En attente du pilote...",
+    L"SSD NVMe (%s) :   %.0f \u00b0C  (Max : %.0f \u00b0C)",
+    L"SSD NVMe (%d disques) :   Pic %.0f \u00b0C  (Max : %.0f \u00b0C)",
+    L"Stockage NVMe :   Aucun capteur thermique S.M.A.R.T.",
+    L"ALERTE WHEA : %d erreur(s) d\u00e9tect\u00e9e(s) !",
+    L"WHEA PCIe (ID 17) : 0 nouvelle erreur",
+    L"Bus stable (DEV_AAE0 filtr\u00e9)",
+    L"CRITIQUE : %d d\u00e9faillance(s) syst\u00e8me !",
+    L"Syst\u00e8me (Critiques) : 0 occurrence",
+    L"Aucune d\u00e9faillance Kernel-Power ou BugCheck",
+    L"Mis \u00e0 jour : %s",
+    L"D\u00e9marrage...",
+    L"Journal",
+    L"Effacer",
+    L"Conform.",
+    L"FR",
+    L"Config",
+    L"Alertes effac\u00e9es \u00e0 %s",
+    L"Surveillance propre",
+    L"[%s] %s (%s)",
+    L"[%s] Erreur PCIe d\u00e9tect\u00e9e (RecordId %llu)",
+    L"[%s] D\u00e9faillance critique (RecordId %llu)",
+    L"[INFO] Fichier journal cr\u00e9\u00e9.",
+    L"Afficher / Masquer le panneau",
+    L"Surimpression OSD transparente (clic traversant)",
+    L"Journal CSV de t\u00e9l\u00e9m\u00e9trie continu",
+    L"Effacer les alertes",
+    L"Ignorer le p\u00e9riph\u00e9rique (%s)",
+    L"Exporter le rapport de conformit\u00e9 (HTML)",
+    L"Tester l'alerte de flotte (Webhook / Syslog)",
+    L"Param\u00e8tres (fen\u00eatre)",
+    L"Modifier la configuration (config.ini)",
+    L"Recharger config.ini",
+    L"Ouvrir le journal d'\u00e9v\u00e9nements",
+    L"Quitter",
+    L"WheaSentinel \u2014 Erreur de bus PCIe d\u00e9tect\u00e9e !",
+    L"WheaSentinel \u2014 Alerte thermique critique !",
+    L"Exporter le dossier de preuves (ZIP)",
+    L"WheaSentinel \u2014 Dossier de preuves",
+    L"Dossier de preuves cr\u00e9\u00e9 :\n%s\n\nFen\u00eatre : %d derni\u00e8res h\n\u00c9v\u00e9nements syst\u00e8me : %d\nLignes de t\u00e9l\u00e9m\u00e9trie CSV : %d\n\nSHA-256 du ZIP :\n%s",
+    L"Impossible d'\u00e9crire le dossier de preuves dans C:\\tmp."
+};
+
+const LangPack LANG_DE = {
+    L"WheaSentinel \u2014 Telemetrie, Compliance & Flotte (v2.4.0)",
+    L"LEISTUNGSMONITOR",
+    L"Sensoren: Kernel + GPU",
+    L"Sensoren: Teilweise",
+    L"CPU Intel MSR",
+    L"CPU AMD SMU",
+    L"%s-Thermometer (ADL)",
+    L"%s-Thermometer (NVML)",
+    L"Min: %.0f\u00b0  |  \u00d8: %.1f\u00b0  |  Max: %.0f\u00b0",
+    L"Warte auf Treiber...",
+    L"NVMe-SSD (%s):   %.0f \u00b0C  (Max: %.0f \u00b0C)",
+    L"NVMe-SSDs (%d Laufwerke):   Spitze %.0f \u00b0C  (Max: %.0f \u00b0C)",
+    L"NVMe-Speicher:   Kein S.M.A.R.T.-Temperatursensor",
+    L"WHEA-ALARM: %d Fehler erkannt!",
+    L"WHEA PCIe (ID 17): 0 neue Fehler",
+    L"Bus stabil (DEV_AAE0 gefiltert)",
+    L"KRITISCH: %d Systemfehler!",
+    L"System (Kritisch): 0 Vorf\u00e4lle",
+    L"Keine Kernel-Power- oder BugCheck-Fehler",
+    L"Aktualisiert: %s",
+    L"Starte...",
+    L"Log",
+    L"Zur\u00fccks.",
+    L"Compliance",
+    L"DE",
+    L"Config",
+    L"Alarme um %s zur\u00fcckgesetzt",
+    L"\u00dcberwachung sauber",
+    L"[%s] %s (%s)",
+    L"[%s] PCIe-Fehler erkannt (RecordId %llu)",
+    L"[%s] Kritischer Fehler (RecordId %llu)",
+    L"[INFO] Protokolldatei erstellt.",
+    L"Panel anzeigen / ausblenden",
+    L"Transparentes OSD-Overlay (Click-Through)",
+    L"Kontinuierliches CSV-Telemetrieprotokoll",
+    L"Alarme zur\u00fccksetzen",
+    L"Ger\u00e4t ignorieren (%s)",
+    L"Compliance-Bericht exportieren (HTML)",
+    L"Flottenalarm testen (Webhook / Syslog)",
+    L"Einstellungen (Dialog)",
+    L"Konfiguration bearbeiten (config.ini)",
+    L"config.ini neu laden",
+    L"Ereignisprotokoll \u00f6ffnen",
+    L"Beenden",
+    L"WheaSentinel \u2014 PCIe-Busfehler erkannt!",
+    L"WheaSentinel \u2014 Kritischer Temperaturalarm!",
+    L"Beweispaket exportieren (ZIP)",
+    L"WheaSentinel \u2014 Beweispaket",
+    L"Beweispaket erstellt:\n%s\n\nZeitfenster: letzte %d h\nSystemereignisse: %d\nCSV-Telemetriezeilen: %d\n\nSHA-256 der ZIP:\n%s",
+    L"Das Beweispaket konnte nicht nach C:\\tmp geschrieben werden."
+};
+
+const LangPack LANG_ZH = {
+    L"WheaSentinel \u2014 \u9065\u6d4b\u3001\u5408\u89c4\u4e0e\u8bbe\u5907\u7fa4 (v2.4.0)",
+    L"\u6027\u80fd\u76d1\u89c6\u5668",
+    L"\u4f20\u611f\u5668\uff1a\u5185\u6838 + GPU",
+    L"\u4f20\u611f\u5668\uff1a\u90e8\u5206\u53ef\u7528",
+    L"CPU Intel MSR",
+    L"CPU AMD SMU",
+    L"%s \u6e29\u5ea6\u8ba1 (ADL)",
+    L"%s \u6e29\u5ea6\u8ba1 (NVML)",
+    L"\u6700\u4f4e\uff1a%.0f\u00b0  |  \u5e73\u5747\uff1a%.1f\u00b0  |  \u6700\u9ad8\uff1a%.0f\u00b0",
+    L"\u6b63\u5728\u7b49\u5f85\u9a71\u52a8\u7a0b\u5e8f...",
+    L"NVMe \u56fa\u6001\u786c\u76d8 (%s)\uff1a   %.0f \u00b0C  (\u6700\u9ad8\uff1a%.0f \u00b0C)",
+    L"NVMe \u56fa\u6001\u786c\u76d8\uff08%d \u4e2a\uff09\uff1a   \u5cf0\u503c %.0f \u00b0C  (\u6700\u9ad8\uff1a%.0f \u00b0C)",
+    L"NVMe \u5b58\u50a8\uff1a   \u65e0 S.M.A.R.T. \u6e29\u5ea6\u4f20\u611f\u5668",
+    L"WHEA \u8b66\u62a5\uff1a\u68c0\u6d4b\u5230 %d \u4e2a\u9519\u8bef\uff01",
+    L"WHEA PCIe (ID 17)\uff1a0 \u4e2a\u65b0\u9519\u8bef",
+    L"\u603b\u7ebf\u7a33\u5b9a\uff08\u5df2\u8fc7\u6ee4 DEV_AAE0\uff09",
+    L"\u4e25\u91cd\uff1a%d \u4e2a\u7cfb\u7edf\u6545\u969c\uff01",
+    L"\u7cfb\u7edf\uff08\u4e25\u91cd\uff09\uff1a0 \u6b21",
+    L"\u65e0 Kernel-Power \u6216 BugCheck \u6545\u969c",
+    L"\u66f4\u65b0\u65f6\u95f4\uff1a%s",
+    L"\u6b63\u5728\u542f\u52a8...",
+    L"\u65e5\u5fd7",
+    L"\u6e05\u96f6",
+    L"\u5408\u89c4",
+    L"ZH",
+    L"\u8bbe\u7f6e",
+    L"\u8b66\u62a5\u5df2\u4e8e %s \u6e05\u96f6",
+    L"\u76d1\u63a7\u6b63\u5e38",
+    L"[%s] %s (%s)",
+    L"[%s] \u68c0\u6d4b\u5230 PCIe \u9519\u8bef (RecordId %llu)",
+    L"[%s] \u4e25\u91cd\u6545\u969c (RecordId %llu)",
+    L"[INFO] \u5df2\u521b\u5efa\u65e5\u5fd7\u6587\u4ef6\u3002",
+    L"\u663e\u793a / \u9690\u85cf\u9762\u677f",
+    L"\u900f\u660e OSD \u53e0\u52a0\u5c42\uff08\u70b9\u51fb\u7a7f\u900f\uff09",
+    L"\u8fde\u7eed CSV \u9065\u6d4b\u8bb0\u5f55",
+    L"\u6e05\u9664\u8b66\u62a5",
+    L"\u5ffd\u7565\u8bbe\u5907 (%s)",
+    L"\u5bfc\u51fa\u5408\u89c4\u62a5\u544a (HTML)",
+    L"\u6d4b\u8bd5\u8bbe\u5907\u7fa4\u8b66\u62a5 (Webhook / Syslog)",
+    L"\u8bbe\u7f6e\uff08\u5bf9\u8bdd\u6846\uff09",
+    L"\u7f16\u8f91\u914d\u7f6e (config.ini)",
+    L"\u91cd\u65b0\u52a0\u8f7d config.ini",
+    L"\u6253\u5f00\u4e8b\u4ef6\u65e5\u5fd7",
+    L"\u9000\u51fa",
+    L"WheaSentinel \u2014 \u68c0\u6d4b\u5230 PCIe \u603b\u7ebf\u9519\u8bef\uff01",
+    L"WheaSentinel \u2014 \u4e25\u91cd\u6e29\u5ea6\u8b66\u62a5\uff01",
+    L"\u5bfc\u51fa\u8bc1\u636e\u5305 (ZIP)",
+    L"WheaSentinel \u2014 \u8bc1\u636e\u5305",
+    L"\u8bc1\u636e\u5305\u5df2\u521b\u5efa\uff1a\n%s\n\n\u65f6\u95f4\u7a97\u53e3\uff1a\u6700\u8fd1 %d \u5c0f\u65f6\n\u7cfb\u7edf\u4e8b\u4ef6\uff1a%d\nCSV \u9065\u6d4b\u884c\u6570\uff1a%d\n\nZIP \u7684 SHA-256\uff1a\n%s",
+    L"\u65e0\u6cd5\u5c06\u8bc1\u636e\u5305\u5199\u5165 C:\\tmp\u3002"
+};
+
+const LangPack LANG_JA = {
+    L"WheaSentinel \u2014 \u30c6\u30ec\u30e1\u30c8\u30ea\u30fb\u30b3\u30f3\u30d7\u30e9\u30a4\u30a2\u30f3\u30b9\u30fb\u30d5\u30ea\u30fc\u30c8 (v2.4.0)",
+    L"\u30d1\u30d5\u30a9\u30fc\u30de\u30f3\u30b9\u30e2\u30cb\u30bf\u30fc",
+    L"\u30bb\u30f3\u30b5\u30fc: \u30ab\u30fc\u30cd\u30eb + GPU",
+    L"\u30bb\u30f3\u30b5\u30fc: \u4e00\u90e8\u306e\u307f",
+    L"CPU Intel MSR",
+    L"CPU AMD SMU",
+    L"%s \u6e29\u5ea6\u8a08 (ADL)",
+    L"%s \u6e29\u5ea6\u8a08 (NVML)",
+    L"\u6700\u5c0f: %.0f\u00b0  |  \u5e73\u5747: %.1f\u00b0  |  \u6700\u5927: %.0f\u00b0",
+    L"\u30c9\u30e9\u30a4\u30d0\u30fc\u3092\u5f85\u6a5f\u4e2d...",
+    L"NVMe SSD (%s):   %.0f \u00b0C  (\u6700\u5927: %.0f \u00b0C)",
+    L"NVMe SSD (%d \u53f0):   \u30d4\u30fc\u30af %.0f \u00b0C  (\u6700\u5927: %.0f \u00b0C)",
+    L"NVMe \u30b9\u30c8\u30ec\u30fc\u30b8:   S.M.A.R.T. \u6e29\u5ea6\u30bb\u30f3\u30b5\u30fc\u306a\u3057",
+    L"WHEA \u8b66\u544a: %d \u4ef6\u306e\u30a8\u30e9\u30fc\u3092\u691c\u51fa\u3057\u307e\u3057\u305f!",
+    L"WHEA PCIe (ID 17): \u65b0\u898f\u30a8\u30e9\u30fc 0 \u4ef6",
+    L"\u30d0\u30b9\u5b89\u5b9a (DEV_AAE0 \u3092\u9664\u5916)",
+    L"\u91cd\u5927: \u30b7\u30b9\u30c6\u30e0\u969c\u5bb3 %d \u4ef6!",
+    L"\u30b7\u30b9\u30c6\u30e0 (\u91cd\u5927): 0 \u4ef6",
+    L"Kernel-Power / BugCheck \u306e\u969c\u5bb3\u306a\u3057",
+    L"\u66f4\u65b0: %s",
+    L"\u8d77\u52d5\u4e2d...",
+    L"\u30ed\u30b0",
+    L"\u30ea\u30bb\u30c3\u30c8",
+    L"\u30b3\u30f3\u30d7\u30e9",
+    L"JA",
+    L"\u8a2d\u5b9a",
+    L"%s \u306b\u30a2\u30e9\u30fc\u30c8\u3092\u30ea\u30bb\u30c3\u30c8\u3057\u307e\u3057\u305f",
+    L"\u76e3\u8996\u306f\u6b63\u5e38\u3067\u3059",
+    L"[%s] %s (%s)",
+    L"[%s] PCIe \u30a8\u30e9\u30fc\u3092\u691c\u51fa (RecordId %llu)",
+    L"[%s] \u91cd\u5927\u306a\u969c\u5bb3 (RecordId %llu)",
+    L"[INFO] \u30ed\u30b0\u30d5\u30a1\u30a4\u30eb\u3092\u4f5c\u6210\u3057\u307e\u3057\u305f\u3002",
+    L"\u30d1\u30cd\u30eb\u306e\u8868\u793a / \u975e\u8868\u793a",
+    L"\u900f\u904e OSD \u30aa\u30fc\u30d0\u30fc\u30ec\u30a4 (\u30af\u30ea\u30c3\u30af\u30b9\u30eb\u30fc)",
+    L"\u9023\u7d9a CSV \u30c6\u30ec\u30e1\u30c8\u30ea\u30ed\u30b0",
+    L"\u30a2\u30e9\u30fc\u30c8\u3092\u30ea\u30bb\u30c3\u30c8",
+    L"\u30c7\u30d0\u30a4\u30b9\u3092\u7121\u8996 (%s)",
+    L"\u30b3\u30f3\u30d7\u30e9\u30a4\u30a2\u30f3\u30b9\u30ec\u30dd\u30fc\u30c8\u3092\u51fa\u529b (HTML)",
+    L"\u30d5\u30ea\u30fc\u30c8\u30a2\u30e9\u30fc\u30c8\u3092\u30c6\u30b9\u30c8 (Webhook / Syslog)",
+    L"\u8a2d\u5b9a (\u30c0\u30a4\u30a2\u30ed\u30b0)",
+    L"\u69cb\u6210\u3092\u7de8\u96c6 (config.ini)",
+    L"config.ini \u3092\u518d\u8aad\u307f\u8fbc\u307f",
+    L"\u30a4\u30d9\u30f3\u30c8\u30ed\u30b0\u3092\u958b\u304f",
+    L"\u7d42\u4e86",
+    L"WheaSentinel \u2014 PCIe \u30d0\u30b9\u30a8\u30e9\u30fc\u3092\u691c\u51fa!",
+    L"WheaSentinel \u2014 \u91cd\u5927\u306a\u6e29\u5ea6\u8b66\u544a!",
+    L"\u8a3c\u62e0\u30d1\u30c3\u30b1\u30fc\u30b8\u3092\u51fa\u529b (ZIP)",
+    L"WheaSentinel \u2014 \u8a3c\u62e0\u30d1\u30c3\u30b1\u30fc\u30b8",
+    L"\u8a3c\u62e0\u30d1\u30c3\u30b1\u30fc\u30b8\u3092\u4f5c\u6210\u3057\u307e\u3057\u305f:\n%s\n\n\u5bfe\u8c61\u671f\u9593: \u76f4\u8fd1 %d \u6642\u9593\n\u30b7\u30b9\u30c6\u30e0\u30a4\u30d9\u30f3\u30c8: %d\nCSV \u30c6\u30ec\u30e1\u30c8\u30ea\u884c\u6570: %d\n\nZIP \u306e SHA-256:\n%s",
+    L"\u8a3c\u62e0\u30d1\u30c3\u30b1\u30fc\u30b8\u3092 C:\\tmp \u306b\u66f8\u304d\u8fbc\u3081\u307e\u305b\u3093\u3067\u3057\u305f\u3002"
+};
+
+const LangPack LANG_RU = {
+    L"WheaSentinel \u2014 \u0422\u0435\u043b\u0435\u043c\u0435\u0442\u0440\u0438\u044f, \u0441\u043e\u043e\u0442\u0432\u0435\u0442\u0441\u0442\u0432\u0438\u0435 \u0438 \u043f\u0430\u0440\u043a (v2.4.0)",
+    L"\u041c\u041e\u041d\u0418\u0422\u041e\u0420 \u041f\u0420\u041e\u0418\u0417\u0412\u041e\u0414\u0418\u0422\u0415\u041b\u042c\u041d\u041e\u0421\u0422\u0418",
+    L"\u0414\u0430\u0442\u0447\u0438\u043a\u0438: \u044f\u0434\u0440\u043e + GPU",
+    L"\u0414\u0430\u0442\u0447\u0438\u043a\u0438: \u0447\u0430\u0441\u0442\u0438\u0447\u043d\u043e",
+    L"CPU Intel MSR",
+    L"CPU AMD SMU",
+    L"\u0422\u0435\u0440\u043c\u043e\u043c\u0435\u0442\u0440 %s (ADL)",
+    L"\u0422\u0435\u0440\u043c\u043e\u043c\u0435\u0442\u0440 %s (NVML)",
+    L"\u041c\u0438\u043d: %.0f\u00b0  |  \u0421\u0440\u0435\u0434: %.1f\u00b0  |  \u041c\u0430\u043a\u0441: %.0f\u00b0",
+    L"\u041e\u0436\u0438\u0434\u0430\u043d\u0438\u0435 \u0434\u0440\u0430\u0439\u0432\u0435\u0440\u0430...",
+    L"NVMe SSD (%s):   %.0f \u00b0C  (\u041c\u0430\u043a\u0441: %.0f \u00b0C)",
+    L"NVMe SSD (%d \u0448\u0442.):   \u041f\u0438\u043a %.0f \u00b0C  (\u041c\u0430\u043a\u0441: %.0f \u00b0C)",
+    L"\u041d\u0430\u043a\u043e\u043f\u0438\u0442\u0435\u043b\u044c NVMe:   \u043d\u0435\u0442 \u0434\u0430\u0442\u0447\u0438\u043a\u0430 \u0442\u0435\u043c\u043f\u0435\u0440\u0430\u0442\u0443\u0440\u044b S.M.A.R.T.",
+    L"\u0422\u0420\u0415\u0412\u041e\u0413\u0410 WHEA: \u043e\u0431\u043d\u0430\u0440\u0443\u0436\u0435\u043d\u043e \u043e\u0448\u0438\u0431\u043e\u043a: %d!",
+    L"WHEA PCIe (ID 17): 0 \u043d\u043e\u0432\u044b\u0445 \u043e\u0448\u0438\u0431\u043e\u043a",
+    L"\u0428\u0438\u043d\u0430 \u0441\u0442\u0430\u0431\u0438\u043b\u044c\u043d\u0430 (DEV_AAE0 \u043e\u0442\u0444\u0438\u043b\u044c\u0442\u0440\u043e\u0432\u0430\u043d)",
+    L"\u041a\u0420\u0418\u0422\u0418\u0427\u041d\u041e: \u0441\u0438\u0441\u0442\u0435\u043c\u043d\u044b\u0445 \u0441\u0431\u043e\u0435\u0432: %d!",
+    L"\u0421\u0438\u0441\u0442\u0435\u043c\u0430 (\u043a\u0440\u0438\u0442\u0438\u0447\u0435\u0441\u043a\u0438\u0435): 0 \u0441\u043b\u0443\u0447\u0430\u0435\u0432",
+    L"\u041d\u0435\u0442 \u0441\u0431\u043e\u0435\u0432 Kernel-Power \u0438 BugCheck",
+    L"\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u043e: %s",
+    L"\u0417\u0430\u043f\u0443\u0441\u043a...",
+    L"\u0416\u0443\u0440\u043d\u0430\u043b",
+    L"\u0421\u0431\u0440\u043e\u0441",
+    L"\u041e\u0442\u0447\u0451\u0442",
+    L"RU",
+    L"\u041d\u0430\u0441\u0442\u0440.",
+    L"\u0422\u0440\u0435\u0432\u043e\u0433\u0438 \u0441\u0431\u0440\u043e\u0448\u0435\u043d\u044b \u0432 %s",
+    L"\u041c\u043e\u043d\u0438\u0442\u043e\u0440\u0438\u043d\u0433 \u0447\u0438\u0441\u0442",
+    L"[%s] %s (%s)",
+    L"[%s] \u041e\u0431\u043d\u0430\u0440\u0443\u0436\u0435\u043d\u0430 \u043e\u0448\u0438\u0431\u043a\u0430 PCIe (RecordId %llu)",
+    L"[%s] \u041a\u0440\u0438\u0442\u0438\u0447\u0435\u0441\u043a\u0438\u0439 \u0441\u0431\u043e\u0439 (RecordId %llu)",
+    L"[INFO] \u0424\u0430\u0439\u043b \u0436\u0443\u0440\u043d\u0430\u043b\u0430 \u0441\u043e\u0437\u0434\u0430\u043d.",
+    L"\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c / \u0441\u043a\u0440\u044b\u0442\u044c \u043f\u0430\u043d\u0435\u043b\u044c",
+    L"\u041f\u0440\u043e\u0437\u0440\u0430\u0447\u043d\u044b\u0439 OSD-\u043e\u0432\u0435\u0440\u043b\u0435\u0439 (\u0441\u043a\u0432\u043e\u0437\u043d\u044b\u0435 \u043a\u043b\u0438\u043a\u0438)",
+    L"\u041d\u0435\u043f\u0440\u0435\u0440\u044b\u0432\u043d\u044b\u0439 CSV-\u0436\u0443\u0440\u043d\u0430\u043b \u0442\u0435\u043b\u0435\u043c\u0435\u0442\u0440\u0438\u0438",
+    L"\u0421\u0431\u0440\u043e\u0441\u0438\u0442\u044c \u0442\u0440\u0435\u0432\u043e\u0433\u0438",
+    L"\u0418\u0433\u043d\u043e\u0440\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0443\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u043e (%s)",
+    L"\u042d\u043a\u0441\u043f\u043e\u0440\u0442 \u043e\u0442\u0447\u0451\u0442\u0430 \u0441\u043e\u043e\u0442\u0432\u0435\u0442\u0441\u0442\u0432\u0438\u044f (HTML)",
+    L"\u041f\u0440\u043e\u0432\u0435\u0440\u0438\u0442\u044c \u043e\u043f\u043e\u0432\u0435\u0449\u0435\u043d\u0438\u0435 \u043f\u0430\u0440\u043a\u0430 (Webhook / Syslog)",
+    L"\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 (\u043e\u043a\u043d\u043e)",
+    L"\u0418\u0437\u043c\u0435\u043d\u0438\u0442\u044c \u043a\u043e\u043d\u0444\u0438\u0433\u0443\u0440\u0430\u0446\u0438\u044e (config.ini)",
+    L"\u041f\u0435\u0440\u0435\u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c config.ini",
+    L"\u041e\u0442\u043a\u0440\u044b\u0442\u044c \u0436\u0443\u0440\u043d\u0430\u043b \u0441\u043e\u0431\u044b\u0442\u0438\u0439",
+    L"\u0412\u044b\u0445\u043e\u0434",
+    L"WheaSentinel \u2014 \u043e\u0431\u043d\u0430\u0440\u0443\u0436\u0435\u043d\u0430 \u043e\u0448\u0438\u0431\u043a\u0430 \u0448\u0438\u043d\u044b PCIe!",
+    L"WheaSentinel \u2014 \u043a\u0440\u0438\u0442\u0438\u0447\u0435\u0441\u043a\u0430\u044f \u0442\u0435\u043c\u043f\u0435\u0440\u0430\u0442\u0443\u0440\u043d\u0430\u044f \u0442\u0440\u0435\u0432\u043e\u0433\u0430!",
+    L"\u042d\u043a\u0441\u043f\u043e\u0440\u0442 \u043f\u0430\u043a\u0435\u0442\u0430 \u0434\u043e\u043a\u0430\u0437\u0430\u0442\u0435\u043b\u044c\u0441\u0442\u0432 (ZIP)",
+    L"WheaSentinel \u2014 \u041f\u0430\u043a\u0435\u0442 \u0434\u043e\u043a\u0430\u0437\u0430\u0442\u0435\u043b\u044c\u0441\u0442\u0432",
+    L"\u041f\u0430\u043a\u0435\u0442 \u0434\u043e\u043a\u0430\u0437\u0430\u0442\u0435\u043b\u044c\u0441\u0442\u0432 \u0441\u043e\u0437\u0434\u0430\u043d:\n%s\n\n\u041f\u0435\u0440\u0438\u043e\u0434: \u043f\u043e\u0441\u043b\u0435\u0434\u043d\u0438\u0435 %d \u0447\n\u0421\u043e\u0431\u044b\u0442\u0438\u0439 \u0441\u0438\u0441\u0442\u0435\u043c\u044b: %d\n\u0421\u0442\u0440\u043e\u043a CSV-\u0442\u0435\u043b\u0435\u043c\u0435\u0442\u0440\u0438\u0438: %d\n\nSHA-256 \u0430\u0440\u0445\u0438\u0432\u0430 ZIP:\n%s",
+    L"\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0437\u0430\u043f\u0438\u0441\u0430\u0442\u044c \u043f\u0430\u043a\u0435\u0442 \u0434\u043e\u043a\u0430\u0437\u0430\u0442\u0435\u043b\u044c\u0441\u0442\u0432 \u0432 C:\\tmp."
+};
+
+const LangPack* const LANG_PACKS[] = { &LANG_PT, &LANG_EN, &LANG_ES, &LANG_FR, &LANG_DE, &LANG_ZH, &LANG_JA, &LANG_RU };
+
 AppLang g_lang = AppLang::EN;
-const LangPack& L() { return (g_lang == AppLang::PT) ? LANG_PT : LANG_EN; }
+const LangPack& L() { return *LANG_PACKS[(int)g_lang]; }
 
 struct TempStats {
     bool hasValue = false;
@@ -1619,22 +1955,44 @@ void RemoveSystemTray() {
 void SaveLangPref(AppLang lang) {
     HKEY hKey = NULL;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\WheaSentinel", 0, NULL, 0, KEY_WRITE, NULL, &hKey, NULL) == ERROR_SUCCESS) {
-        const wchar_t* val = (lang == AppLang::PT) ? L"PT" : L"EN";
+        const wchar_t* val = LANG_INFO[(int)lang].code;
         RegSetValueExW(hKey, L"Language", 0, REG_SZ, reinterpret_cast<const BYTE*>(val), (DWORD)((wcslen(val) + 1) * sizeof(wchar_t)));
         RegCloseKey(hKey);
     }
 }
 
+bool LangFromCode(const wchar_t* code, AppLang* out) {
+    for (int i = 0; i < LANG_COUNT; ++i) {
+        if (_wcsicmp(code, LANG_INFO[i].code) == 0) { *out = (AppLang)i; return true; }
+    }
+    return false;
+}
+
+// First run (no registry value): follow the Windows UI language, English if unsupported.
+AppLang DetectSystemLang() {
+    switch (PRIMARYLANGID(GetUserDefaultUILanguage())) {
+        case LANG_PORTUGUESE: return AppLang::PT;
+        case LANG_SPANISH:    return AppLang::ES;
+        case LANG_FRENCH:     return AppLang::FR;
+        case LANG_GERMAN:     return AppLang::DE;
+        case LANG_CHINESE:    return AppLang::ZH;
+        case LANG_JAPANESE:   return AppLang::JA;
+        case LANG_RUSSIAN:    return AppLang::RU;
+        default:              return AppLang::EN;
+    }
+}
+
 AppLang LoadLangPref() {
     HKEY hKey = NULL;
-    AppLang result = AppLang::EN;
+    AppLang result = DetectSystemLang();
     bool found = false;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\WheaSentinel", 0, KEY_READ, &hKey) == ERROR_SUCCESS) {
         wchar_t buf[16] = {};
         DWORD bufSize = sizeof(buf);
         if (RegQueryValueExW(hKey, L"Language", NULL, NULL, reinterpret_cast<LPBYTE>(buf), &bufSize) == ERROR_SUCCESS) {
-            found = true;
-            if (wcscmp(buf, L"PT") == 0) result = AppLang::PT;
+            AppLang parsed;
+            if (LangFromCode(buf, &parsed)) { found = true; result = parsed; }
+            else { found = true; result = AppLang::EN; }   // unknown value: legacy behaviour (EN)
         }
         RegCloseKey(hKey);
     }
@@ -2024,7 +2382,75 @@ const ChartText CHART_EN = {
     L"no data yet"
 };
 
-const ChartText& CT() { return (g_lang == AppLang::PT) ? CHART_PT : CHART_EN; }
+const ChartText CHART_ES = {
+    L"CPU % (\u00e1rea) / RAM % (l\u00ednea) \u2014 hoy",
+    L"Temperatura de la CPU \u2014 hoy",
+    L"Carga de la GPU \u2014 hoy",
+    L"Temperatura de la GPU \u2014 hoy",
+    L"NVMe %d: %s \u2014 hoy",
+    L"pico %.0f\u00b0C",
+    L"pico %.0f%%",
+    L"a\u00fan sin datos"
+};
+
+const ChartText CHART_FR = {
+    L"CPU % (aire) / RAM % (ligne) \u2014 aujourd'hui",
+    L"Temp\u00e9rature du CPU \u2014 aujourd'hui",
+    L"Charge du GPU \u2014 aujourd'hui",
+    L"Temp\u00e9rature du GPU \u2014 aujourd'hui",
+    L"NVMe %d : %s \u2014 aujourd'hui",
+    L"pic %.0f\u00b0C",
+    L"pic %.0f%%",
+    L"pas encore de donn\u00e9es"
+};
+
+const ChartText CHART_DE = {
+    L"CPU % (Fl\u00e4che) / RAM % (Linie) \u2014 heute",
+    L"CPU-Temperatur \u2014 heute",
+    L"GPU-Auslastung \u2014 heute",
+    L"GPU-Temperatur \u2014 heute",
+    L"NVMe %d: %s \u2014 heute",
+    L"Spitze %.0f\u00b0C",
+    L"Spitze %.0f%%",
+    L"noch keine Daten"
+};
+
+const ChartText CHART_ZH = {
+    L"CPU %\uff08\u9762\u79ef\uff09/ \u5185\u5b58 %\uff08\u6298\u7ebf\uff09\u2014 \u4eca\u5929",
+    L"CPU \u6e29\u5ea6 \u2014 \u4eca\u5929",
+    L"GPU \u8d1f\u8f7d \u2014 \u4eca\u5929",
+    L"GPU \u6e29\u5ea6 \u2014 \u4eca\u5929",
+    L"NVMe %d\uff1a%s \u2014 \u4eca\u5929",
+    L"\u5cf0\u503c %.0f\u00b0C",
+    L"\u5cf0\u503c %.0f%%",
+    L"\u6682\u65e0\u6570\u636e"
+};
+
+const ChartText CHART_JA = {
+    L"CPU % (\u9762) / RAM % (\u7dda) \u2014 \u4eca\u65e5",
+    L"CPU \u6e29\u5ea6 \u2014 \u4eca\u65e5",
+    L"GPU \u8ca0\u8377 \u2014 \u4eca\u65e5",
+    L"GPU \u6e29\u5ea6 \u2014 \u4eca\u65e5",
+    L"NVMe %d: %s \u2014 \u4eca\u65e5",
+    L"\u30d4\u30fc\u30af %.0f\u00b0C",
+    L"\u30d4\u30fc\u30af %.0f%%",
+    L"\u30c7\u30fc\u30bf\u306a\u3057"
+};
+
+const ChartText CHART_RU = {
+    L"CPU % (\u043e\u0431\u043b\u0430\u0441\u0442\u044c) / RAM % (\u043b\u0438\u043d\u0438\u044f) \u2014 \u0441\u0435\u0433\u043e\u0434\u043d\u044f",
+    L"\u0422\u0435\u043c\u043f\u0435\u0440\u0430\u0442\u0443\u0440\u0430 CPU \u2014 \u0441\u0435\u0433\u043e\u0434\u043d\u044f",
+    L"\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430 GPU \u2014 \u0441\u0435\u0433\u043e\u0434\u043d\u044f",
+    L"\u0422\u0435\u043c\u043f\u0435\u0440\u0430\u0442\u0443\u0440\u0430 GPU \u2014 \u0441\u0435\u0433\u043e\u0434\u043d\u044f",
+    L"NVMe %d: %s \u2014 \u0441\u0435\u0433\u043e\u0434\u043d\u044f",
+    L"\u043f\u0438\u043a %.0f\u00b0C",
+    L"\u043f\u0438\u043a %.0f%%",
+    L"\u0434\u0430\u043d\u043d\u044b\u0445 \u043f\u043e\u043a\u0430 \u043d\u0435\u0442"
+};
+
+const ChartText* const CHART_PACKS[] = { &CHART_PT, &CHART_EN, &CHART_ES, &CHART_FR, &CHART_DE, &CHART_ZH, &CHART_JA, &CHART_RU };
+
+const ChartText& CT() { return *CHART_PACKS[(int)g_lang]; }
 
 void RegisterChartHit(int x, int y, int w, int h, const wchar_t* title, int areaSlot, int lineSlot,
                       double lo, double hi, double threshold, COLORREF areaCol, COLORREF lineCol, bool isTemp);
@@ -2267,7 +2693,99 @@ const ChartDetailText CHARTDET_EN = {
     L"threshold"
 };
 
-const ChartDetailText& CDT() { return (g_lang == AppLang::PT) ? CHARTDET_PT : CHARTDET_EN; }
+const ChartDetailText CHARTDET_ES = {
+    L"Gr\u00e1fico \u2014 WheaSentinel",
+    L"Hoy",
+    L"Rueda del rat\u00f3n: zoom  \u00b7  Arrastrar: mover  \u00b7  Doble clic: d\u00eda completo  \u00b7  Esc: cerrar",
+    L"Sin historial para este d\u00eda",
+    L"sin datos en este minuto",
+    L"prom.",
+    L"pico",
+    L"Promedio del d\u00eda %s  |  Pico del d\u00eda %s",
+    L"WHEA PCIe (ID 17)",
+    L"Evento cr\u00edtico",
+    L"Throttling / PROCHOT",
+    L"umbral"
+};
+
+const ChartDetailText CHARTDET_FR = {
+    L"Graphique \u2014 WheaSentinel",
+    L"Aujourd'hui",
+    L"Molette : zoom  \u00b7  Glisser : d\u00e9placer  \u00b7  Double-clic : journ\u00e9e enti\u00e8re  \u00b7  \u00c9chap : fermer",
+    L"Aucun historique pour ce jour",
+    L"aucune donn\u00e9e \u00e0 cette minute",
+    L"moy.",
+    L"pic",
+    L"Moyenne du jour %s  |  Pic du jour %s",
+    L"WHEA PCIe (ID 17)",
+    L"\u00c9v\u00e9nement critique",
+    L"Throttling / PROCHOT",
+    L"seuil"
+};
+
+const ChartDetailText CHARTDET_DE = {
+    L"Diagramm \u2014 WheaSentinel",
+    L"Heute",
+    L"Mausrad: Zoom  \u00b7  Ziehen: Verschieben  \u00b7  Doppelklick: ganzer Tag  \u00b7  Esc: Schlie\u00dfen",
+    L"Kein Verlauf f\u00fcr diesen Tag",
+    L"keine Daten in dieser Minute",
+    L"\u00d8",
+    L"Spitze",
+    L"Tagesdurchschnitt %s  |  Tagesspitze %s",
+    L"WHEA PCIe (ID 17)",
+    L"Kritisches Ereignis",
+    L"Throttling / PROCHOT",
+    L"Schwellwert"
+};
+
+const ChartDetailText CHARTDET_ZH = {
+    L"\u56fe\u8868 \u2014 WheaSentinel",
+    L"\u4eca\u5929",
+    L"\u9f20\u6807\u6eda\u8f6e\uff1a\u7f29\u653e  \u00b7  \u62d6\u52a8\uff1a\u5e73\u79fb  \u00b7  \u53cc\u51fb\uff1a\u6574\u5929  \u00b7  Esc\uff1a\u5173\u95ed",
+    L"\u8be5\u65e5\u65e0\u5386\u53f2\u8bb0\u5f55",
+    L"\u8be5\u5206\u949f\u65e0\u6570\u636e",
+    L"\u5e73\u5747",
+    L"\u5cf0\u503c",
+    L"\u5f53\u65e5\u5e73\u5747 %s  |  \u5f53\u65e5\u5cf0\u503c %s",
+    L"WHEA PCIe (ID 17)",
+    L"\u4e25\u91cd\u4e8b\u4ef6",
+    L"\u964d\u9891 / PROCHOT",
+    L"\u9608\u503c"
+};
+
+const ChartDetailText CHARTDET_JA = {
+    L"\u30b0\u30e9\u30d5 \u2014 WheaSentinel",
+    L"\u4eca\u65e5",
+    L"\u30de\u30a6\u30b9\u30db\u30a4\u30fc\u30eb: \u30ba\u30fc\u30e0  \u00b7  \u30c9\u30e9\u30c3\u30b0: \u79fb\u52d5  \u00b7  \u30c0\u30d6\u30eb\u30af\u30ea\u30c3\u30af: 1\u65e5\u5168\u4f53  \u00b7  Esc: \u9589\u3058\u308b",
+    L"\u3053\u306e\u65e5\u306e\u5c65\u6b74\u306f\u3042\u308a\u307e\u305b\u3093",
+    L"\u3053\u306e\u5206\u306e\u30c7\u30fc\u30bf\u306a\u3057",
+    L"\u5e73\u5747",
+    L"\u30d4\u30fc\u30af",
+    L"\u5f53\u65e5\u5e73\u5747 %s  |  \u5f53\u65e5\u30d4\u30fc\u30af %s",
+    L"WHEA PCIe (ID 17)",
+    L"\u91cd\u5927\u30a4\u30d9\u30f3\u30c8",
+    L"\u30b9\u30ed\u30c3\u30c8\u30ea\u30f3\u30b0 / PROCHOT",
+    L"\u3057\u304d\u3044\u5024"
+};
+
+const ChartDetailText CHARTDET_RU = {
+    L"\u0413\u0440\u0430\u0444\u0438\u043a \u2014 WheaSentinel",
+    L"\u0421\u0435\u0433\u043e\u0434\u043d\u044f",
+    L"\u041a\u043e\u043b\u0435\u0441\u043e \u043c\u044b\u0448\u0438: \u043c\u0430\u0441\u0448\u0442\u0430\u0431  \u00b7  \u041f\u0435\u0440\u0435\u0442\u0430\u0441\u043a\u0438\u0432\u0430\u043d\u0438\u0435: \u0441\u0434\u0432\u0438\u0433  \u00b7  \u0414\u0432\u043e\u0439\u043d\u043e\u0439 \u0449\u0435\u043b\u0447\u043e\u043a: \u0432\u0435\u0441\u044c \u0434\u0435\u043d\u044c  \u00b7  Esc: \u0437\u0430\u043a\u0440\u044b\u0442\u044c",
+    L"\u041d\u0435\u0442 \u0438\u0441\u0442\u043e\u0440\u0438\u0438 \u0437\u0430 \u044d\u0442\u043e\u0442 \u0434\u0435\u043d\u044c",
+    L"\u043d\u0435\u0442 \u0434\u0430\u043d\u043d\u044b\u0445 \u0437\u0430 \u044d\u0442\u0443 \u043c\u0438\u043d\u0443\u0442\u0443",
+    L"\u0441\u0440\u0435\u0434.",
+    L"\u043f\u0438\u043a",
+    L"\u0421\u0440\u0435\u0434\u043d\u0435\u0435 \u0437\u0430 \u0434\u0435\u043d\u044c %s  |  \u041f\u0438\u043a \u0437\u0430 \u0434\u0435\u043d\u044c %s",
+    L"WHEA PCIe (ID 17)",
+    L"\u041a\u0440\u0438\u0442\u0438\u0447\u0435\u0441\u043a\u043e\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435",
+    L"\u0422\u0440\u043e\u0442\u0442\u043b\u0438\u043d\u0433 / PROCHOT",
+    L"\u043f\u043e\u0440\u043e\u0433"
+};
+
+const ChartDetailText* const CHARTDET_PACKS[] = { &CHARTDET_PT, &CHARTDET_EN, &CHARTDET_ES, &CHARTDET_FR, &CHARTDET_DE, &CHARTDET_ZH, &CHARTDET_JA, &CHARTDET_RU };
+
+const ChartDetailText& CDT() { return *CHARTDET_PACKS[(int)g_lang]; }
 
 void RegisterChartHit(int x, int y, int w, int h, const wchar_t* title, int areaSlot, int lineSlot,
                       double lo, double hi, double threshold, COLORREF areaCol, COLORREF lineCol, bool isTemp) {
@@ -3896,6 +4414,49 @@ void CheckSystemEvents(bool initOnly, bool catchUp = false) {
     }
 }
 
+// ADR-015: (re)create the four UI fonts with the face of the current language
+// (Segoe UI, or Microsoft YaHei UI / Yu Gothic UI for ZH / JA). Old handles are
+// deleted by the caller only after every control has been given the new ones.
+void CreateUiFonts() {
+    const wchar_t* face = LANG_INFO[(int)g_lang].uiFont;
+    g_fontBold  = CreateFontW(15, 0, 0, 0, FW_BOLD,   FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, face);
+    g_fontReg   = CreateFontW(15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, face);
+    g_fontSmall = CreateFontW(13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, face);
+    g_fontTiny  = CreateFontW(11, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, face);
+}
+
+void ApplyUiFontsToControls() {
+    HWND ctl[] = { g_btnSettings, g_btnLang, g_btnExport, g_btnLog, g_btnZerar, g_btnChartPrev, g_btnChartNext, g_btnChartToday };
+    for (HWND h : ctl) if (h) SendMessageW(h, WM_SETFONT, (WPARAM)g_fontSmall, TRUE);
+}
+
+// Language picker: popup with every language in its own name, current one checked.
+void ShowLanguageMenu(HWND hwnd) {
+    HMENU menu = CreatePopupMenu();
+    for (int i = 0; i < LANG_COUNT; ++i) {
+        std::wstring label = std::wstring(LANG_INFO[i].nativeName) + L"  (" + LANG_INFO[i].code + L")";
+        AppendMenuW(menu, MF_STRING | ((int)g_lang == i ? MF_CHECKED : 0), ID_LANG_BASE + i, label.c_str());
+    }
+    RECT rc = {};
+    GetWindowRect(g_btnLang, &rc);
+    SetForegroundWindow(hwnd);
+    TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RIGHTBUTTON, rc.left, rc.top, 0, hwnd, NULL);
+    DestroyMenu(menu);
+}
+
+void ApplyLanguageUI();
+
+void SetLanguage(AppLang lang) {
+    if (lang == g_lang) return;
+    g_lang = lang;
+    SaveLangPref(g_lang);
+    HFONT old[4] = { g_fontBold, g_fontReg, g_fontSmall, g_fontTiny };
+    CreateUiFonts();
+    ApplyUiFontsToControls();
+    for (HFONT f : old) if (f) DeleteObject(f);
+    ApplyLanguageUI();
+}
+
 void ApplyLanguageUI() {
     if (!g_hwndMain) return;
     SetWindowTextW(g_hwndMain, L().winTitle);
@@ -4483,7 +5044,225 @@ const SettingsText SETTINGS_EN = {
     L"Please enter the Syslog host (name or IP)."
 };
 
-const SettingsText& ST() { return (g_lang == AppLang::PT) ? SETTINGS_PT : SETTINGS_EN; }
+const SettingsText SETTINGS_ES = {
+    L"Configuraci\u00f3n \u2014 WheaSentinel v2.4.0",
+    L"Umbrales y sondeo [Thresholds]",
+    L"Intervalo de sondeo (ms, 500\u201310000)",
+    L"Alerta de CPU (\u00b0C, 50\u2013115)",
+    L"Alerta de GPU (\u00b0C, 50\u2013115)",
+    L"Alerta de NVMe (\u00b0C, 45\u201395)",
+    L"Pantalla y OSD [Display]",
+    L"Iniciar minimizado en la bandeja",
+    L"Siempre visible (sobre otras ventanas)",
+    L"Superposici\u00f3n OSD transparente (clic a trav\u00e9s)",
+    L"Opacidad del OSD (80\u2013255)",
+    L"Gr\u00e1ficos de 24 h bajo cada elemento",
+    L"Alertas locales [Alerts]",
+    L"Pitido en eventos WHEA / cr\u00edticos",
+    L"Globos de notificaci\u00f3n en la bandeja",
+    L"Telemetr\u00eda [Telemetry]",
+    L"Registro CSV continuo de telemetr\u00eda",
+    L"Intervalo del CSV (s, 1\u20133600)",
+    L"Retenci\u00f3n del registro diario (d\u00edas, 0 = siempre)",
+    L"Ventana del paquete de evidencias (h, 1\u2013168)",
+    L"Reenv\u00edo a flota [Fleet]",
+    L"Enviar Webhook JSON (HTTP / HTTPS)",
+    L"URL:",
+    L"Enviar Syslog UDP",
+    L"Host:",
+    L"Puerto:",
+    L"Guardar && Aplicar",
+    L"Cancelar",
+    L"Abrir config.ini",
+    L"Archivo: %s",
+    L"WheaSentinel \u2014 Configuraci\u00f3n",
+    L"La URL del Webhook debe empezar por http:// o https://.",
+    L"Indique el host de Syslog (nombre o IP)."
+};
+
+const SettingsText SETTINGS_FR = {
+    L"Param\u00e8tres \u2014 WheaSentinel v2.4.0",
+    L"Seuils et interrogation [Thresholds]",
+    L"Intervalle d'interrogation (ms, 500\u201310000)",
+    L"Alerte CPU (\u00b0C, 50\u2013115)",
+    L"Alerte GPU (\u00b0C, 50\u2013115)",
+    L"Alerte NVMe (\u00b0C, 45\u201395)",
+    L"Affichage et OSD [Display]",
+    L"D\u00e9marrer r\u00e9duit dans la zone de notification",
+    L"Toujours au premier plan",
+    L"Surimpression OSD transparente (clic traversant)",
+    L"Opacit\u00e9 de l'OSD (80\u2013255)",
+    L"Graphiques 24 h sous chaque \u00e9l\u00e9ment",
+    L"Alertes locales [Alerts]",
+    L"Bip sur \u00e9v\u00e9nements WHEA / critiques",
+    L"Bulles de notification dans la zone de notification",
+    L"T\u00e9l\u00e9m\u00e9trie [Telemetry]",
+    L"Journal CSV de t\u00e9l\u00e9m\u00e9trie continu",
+    L"Intervalle CSV (s, 1\u20133600)",
+    L"R\u00e9tention du journal quotidien (jours, 0 = illimit\u00e9e)",
+    L"Fen\u00eatre du dossier de preuves (h, 1\u2013168)",
+    L"Transfert vers la flotte [Fleet]",
+    L"Envoyer un Webhook JSON (HTTP / HTTPS)",
+    L"URL :",
+    L"Envoyer en Syslog UDP",
+    L"H\u00f4te :",
+    L"Port :",
+    L"Enregistrer && Appliquer",
+    L"Annuler",
+    L"Ouvrir config.ini",
+    L"Fichier : %s",
+    L"WheaSentinel \u2014 Param\u00e8tres",
+    L"L'URL du Webhook doit commencer par http:// ou https://.",
+    L"Veuillez saisir l'h\u00f4te Syslog (nom ou IP)."
+};
+
+const SettingsText SETTINGS_DE = {
+    L"Einstellungen \u2014 WheaSentinel v2.4.0",
+    L"Schwellwerte & Abfrage [Thresholds]",
+    L"Abfrageintervall (ms, 500\u201310000)",
+    L"CPU-Alarm (\u00b0C, 50\u2013115)",
+    L"GPU-Alarm (\u00b0C, 50\u2013115)",
+    L"NVMe-Alarm (\u00b0C, 45\u201395)",
+    L"Anzeige & OSD [Display]",
+    L"Minimiert im Infobereich starten",
+    L"Immer im Vordergrund",
+    L"Transparentes OSD-Overlay (Click-Through)",
+    L"OSD-Deckkraft (80\u2013255)",
+    L"24-h-Diagramme unter jedem Eintrag",
+    L"Lokale Alarme [Alerts]",
+    L"Signalton bei WHEA- / kritischen Ereignissen",
+    L"Benachrichtigungsblasen im Infobereich",
+    L"Telemetrie [Telemetry]",
+    L"Kontinuierliches CSV-Telemetrieprotokoll",
+    L"CSV-Intervall (s, 1\u20133600)",
+    L"Aufbewahrung des Tagesprotokolls (Tage, 0 = unbegrenzt)",
+    L"Zeitfenster des Beweispakets (h, 1\u2013168)",
+    L"Flottenweiterleitung [Fleet]",
+    L"JSON-Webhook senden (HTTP / HTTPS)",
+    L"URL:",
+    L"UDP-Syslog senden",
+    L"Host:",
+    L"Port:",
+    L"Speichern && Anwenden",
+    L"Abbrechen",
+    L"config.ini \u00f6ffnen",
+    L"Datei: %s",
+    L"WheaSentinel \u2014 Einstellungen",
+    L"Die Webhook-URL muss mit http:// oder https:// beginnen.",
+    L"Bitte den Syslog-Host eingeben (Name oder IP)."
+};
+
+const SettingsText SETTINGS_ZH = {
+    L"\u8bbe\u7f6e \u2014 WheaSentinel v2.4.0",
+    L"\u9608\u503c\u4e0e\u8f6e\u8be2 [Thresholds]",
+    L"\u8f6e\u8be2\u95f4\u9694\uff08\u6beb\u79d2\uff0c500\u201310000\uff09",
+    L"CPU \u8b66\u62a5\uff08\u00b0C\uff0c50\u2013115\uff09",
+    L"GPU \u8b66\u62a5\uff08\u00b0C\uff0c50\u2013115\uff09",
+    L"NVMe \u8b66\u62a5\uff08\u00b0C\uff0c45\u201395\uff09",
+    L"\u663e\u793a\u4e0e OSD [Display]",
+    L"\u542f\u52a8\u65f6\u6700\u5c0f\u5316\u5230\u6258\u76d8",
+    L"\u59cb\u7ec8\u7f6e\u9876",
+    L"\u900f\u660e OSD \u53e0\u52a0\u5c42\uff08\u70b9\u51fb\u7a7f\u900f\uff09",
+    L"OSD \u4e0d\u900f\u660e\u5ea6\uff0880\u2013255\uff09",
+    L"\u6bcf\u9879\u4e0b\u65b9\u663e\u793a 24 \u5c0f\u65f6\u56fe\u8868",
+    L"\u672c\u5730\u8b66\u62a5 [Alerts]",
+    L"WHEA / \u4e25\u91cd\u4e8b\u4ef6\u65f6\u8702\u9e23",
+    L"\u7cfb\u7edf\u6258\u76d8\u901a\u77e5\u6c14\u6ce1",
+    L"\u9065\u6d4b [Telemetry]",
+    L"\u8fde\u7eed CSV \u9065\u6d4b\u8bb0\u5f55",
+    L"CSV \u95f4\u9694\uff08\u79d2\uff0c1\u20133600\uff09",
+    L"\u6bcf\u65e5\u4e8b\u4ef6\u65e5\u5fd7\u4fdd\u7559\uff08\u5929\uff0c0 = \u6c38\u4e45\uff09",
+    L"\u8bc1\u636e\u5305\u65f6\u95f4\u7a97\u53e3\uff08\u5c0f\u65f6\uff0c1\u2013168\uff09",
+    L"\u8bbe\u5907\u7fa4\u8f6c\u53d1 [Fleet]",
+    L"\u53d1\u9001 JSON Webhook (HTTP / HTTPS)",
+    L"URL\uff1a",
+    L"\u53d1\u9001 UDP Syslog",
+    L"\u4e3b\u673a\uff1a",
+    L"\u7aef\u53e3\uff1a",
+    L"\u4fdd\u5b58\u5e76\u5e94\u7528",
+    L"\u53d6\u6d88",
+    L"\u6253\u5f00 config.ini",
+    L"\u6587\u4ef6\uff1a%s",
+    L"WheaSentinel \u2014 \u8bbe\u7f6e",
+    L"Webhook URL \u5fc5\u987b\u4ee5 http:// \u6216 https:// \u5f00\u5934\u3002",
+    L"\u8bf7\u8f93\u5165 Syslog \u4e3b\u673a\uff08\u540d\u79f0\u6216 IP\uff09\u3002"
+};
+
+const SettingsText SETTINGS_JA = {
+    L"\u8a2d\u5b9a \u2014 WheaSentinel v2.4.0",
+    L"\u3057\u304d\u3044\u5024\u3068\u30dd\u30fc\u30ea\u30f3\u30b0 [Thresholds]",
+    L"\u30dd\u30fc\u30ea\u30f3\u30b0\u9593\u9694 (ms, 500\u201310000)",
+    L"CPU \u30a2\u30e9\u30fc\u30c8 (\u00b0C, 50\u2013115)",
+    L"GPU \u30a2\u30e9\u30fc\u30c8 (\u00b0C, 50\u2013115)",
+    L"NVMe \u30a2\u30e9\u30fc\u30c8 (\u00b0C, 45\u201395)",
+    L"\u8868\u793a\u3068 OSD [Display]",
+    L"\u30c8\u30ec\u30a4\u306b\u6700\u5c0f\u5316\u3057\u3066\u8d77\u52d5",
+    L"\u5e38\u306b\u624b\u524d\u306b\u8868\u793a",
+    L"\u900f\u904e OSD \u30aa\u30fc\u30d0\u30fc\u30ec\u30a4 (\u30af\u30ea\u30c3\u30af\u30b9\u30eb\u30fc)",
+    L"OSD \u306e\u4e0d\u900f\u660e\u5ea6 (80\u2013255)",
+    L"\u5404\u9805\u76ee\u306e\u4e0b\u306b 24 \u6642\u9593\u30b0\u30e9\u30d5\u3092\u8868\u793a",
+    L"\u30ed\u30fc\u30ab\u30eb\u30a2\u30e9\u30fc\u30c8 [Alerts]",
+    L"WHEA / \u91cd\u5927\u30a4\u30d9\u30f3\u30c8\u3067\u30d3\u30fc\u30d7\u97f3",
+    L"\u30b7\u30b9\u30c6\u30e0\u30c8\u30ec\u30a4\u306e\u901a\u77e5\u30d0\u30eb\u30fc\u30f3",
+    L"\u30c6\u30ec\u30e1\u30c8\u30ea [Telemetry]",
+    L"\u9023\u7d9a CSV \u30c6\u30ec\u30e1\u30c8\u30ea\u30ed\u30b0",
+    L"CSV \u9593\u9694 (\u79d2, 1\u20133600)",
+    L"\u65e5\u6b21\u30a4\u30d9\u30f3\u30c8\u30ed\u30b0\u306e\u4fdd\u6301 (\u65e5, 0 = \u7121\u671f\u9650)",
+    L"\u8a3c\u62e0\u30d1\u30c3\u30b1\u30fc\u30b8\u306e\u5bfe\u8c61\u671f\u9593 (\u6642\u9593, 1\u2013168)",
+    L"\u30d5\u30ea\u30fc\u30c8\u8ee2\u9001 [Fleet]",
+    L"JSON Webhook \u3092\u9001\u4fe1 (HTTP / HTTPS)",
+    L"URL:",
+    L"UDP Syslog \u3092\u9001\u4fe1",
+    L"\u30db\u30b9\u30c8:",
+    L"\u30dd\u30fc\u30c8:",
+    L"\u4fdd\u5b58 && \u9069\u7528",
+    L"\u30ad\u30e3\u30f3\u30bb\u30eb",
+    L"config.ini \u3092\u958b\u304f",
+    L"\u30d5\u30a1\u30a4\u30eb: %s",
+    L"WheaSentinel \u2014 \u8a2d\u5b9a",
+    L"Webhook URL \u306f http:// \u307e\u305f\u306f https:// \u3067\u59cb\u3081\u308b\u5fc5\u8981\u304c\u3042\u308a\u307e\u3059\u3002",
+    L"Syslog \u30db\u30b9\u30c8 (\u540d\u524d\u307e\u305f\u306f IP) \u3092\u5165\u529b\u3057\u3066\u304f\u3060\u3055\u3044\u3002"
+};
+
+const SettingsText SETTINGS_RU = {
+    L"\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 \u2014 WheaSentinel v2.4.0",
+    L"\u041f\u043e\u0440\u043e\u0433\u0438 \u0438 \u043e\u043f\u0440\u043e\u0441 [Thresholds]",
+    L"\u0418\u043d\u0442\u0435\u0440\u0432\u0430\u043b \u043e\u043f\u0440\u043e\u0441\u0430 (\u043c\u0441, 500\u201310000)",
+    L"\u0422\u0440\u0435\u0432\u043e\u0433\u0430 CPU (\u00b0C, 50\u2013115)",
+    L"\u0422\u0440\u0435\u0432\u043e\u0433\u0430 GPU (\u00b0C, 50\u2013115)",
+    L"\u0422\u0440\u0435\u0432\u043e\u0433\u0430 NVMe (\u00b0C, 45\u201395)",
+    L"\u041e\u0442\u043e\u0431\u0440\u0430\u0436\u0435\u043d\u0438\u0435 \u0438 OSD [Display]",
+    L"\u0417\u0430\u043f\u0443\u0441\u043a\u0430\u0442\u044c \u0441\u0432\u0451\u0440\u043d\u0443\u0442\u044b\u043c \u0432 \u0442\u0440\u0435\u0439",
+    L"\u0412\u0441\u0435\u0433\u0434\u0430 \u043f\u043e\u0432\u0435\u0440\u0445 \u0434\u0440\u0443\u0433\u0438\u0445 \u043e\u043a\u043e\u043d",
+    L"\u041f\u0440\u043e\u0437\u0440\u0430\u0447\u043d\u044b\u0439 OSD-\u043e\u0432\u0435\u0440\u043b\u0435\u0439 (\u0441\u043a\u0432\u043e\u0437\u043d\u044b\u0435 \u043a\u043b\u0438\u043a\u0438)",
+    L"\u041d\u0435\u043f\u0440\u043e\u0437\u0440\u0430\u0447\u043d\u043e\u0441\u0442\u044c OSD (80\u2013255)",
+    L"24-\u0447\u0430\u0441\u043e\u0432\u044b\u0435 \u0433\u0440\u0430\u0444\u0438\u043a\u0438 \u043f\u043e\u0434 \u043a\u0430\u0436\u0434\u044b\u043c \u043f\u0443\u043d\u043a\u0442\u043e\u043c",
+    L"\u041b\u043e\u043a\u0430\u043b\u044c\u043d\u044b\u0435 \u0442\u0440\u0435\u0432\u043e\u0433\u0438 [Alerts]",
+    L"\u0421\u0438\u0433\u043d\u0430\u043b \u043f\u0440\u0438 \u0441\u043e\u0431\u044b\u0442\u0438\u044f\u0445 WHEA / \u043a\u0440\u0438\u0442\u0438\u0447\u0435\u0441\u043a\u0438\u0445",
+    L"\u0412\u0441\u043f\u043b\u044b\u0432\u0430\u044e\u0449\u0438\u0435 \u0443\u0432\u0435\u0434\u043e\u043c\u043b\u0435\u043d\u0438\u044f \u0432 \u0442\u0440\u0435\u0435",
+    L"\u0422\u0435\u043b\u0435\u043c\u0435\u0442\u0440\u0438\u044f [Telemetry]",
+    L"\u041d\u0435\u043f\u0440\u0435\u0440\u044b\u0432\u043d\u044b\u0439 CSV-\u0436\u0443\u0440\u043d\u0430\u043b \u0442\u0435\u043b\u0435\u043c\u0435\u0442\u0440\u0438\u0438",
+    L"\u0418\u043d\u0442\u0435\u0440\u0432\u0430\u043b CSV (\u0441, 1\u20133600)",
+    L"\u0425\u0440\u0430\u043d\u0435\u043d\u0438\u0435 \u0435\u0436\u0435\u0434\u043d\u0435\u0432\u043d\u043e\u0433\u043e \u0436\u0443\u0440\u043d\u0430\u043b\u0430 (\u0434\u043d\u0435\u0439, 0 = \u0432\u0441\u0435\u0433\u0434\u0430)",
+    L"\u041f\u0435\u0440\u0438\u043e\u0434 \u043f\u0430\u043a\u0435\u0442\u0430 \u0434\u043e\u043a\u0430\u0437\u0430\u0442\u0435\u043b\u044c\u0441\u0442\u0432 (\u0447, 1\u2013168)",
+    L"\u041f\u0435\u0440\u0435\u0434\u0430\u0447\u0430 \u0432 \u043f\u0430\u0440\u043a [Fleet]",
+    L"\u041e\u0442\u043f\u0440\u0430\u0432\u043b\u044f\u0442\u044c JSON Webhook (HTTP / HTTPS)",
+    L"URL:",
+    L"\u041e\u0442\u043f\u0440\u0430\u0432\u043b\u044f\u0442\u044c UDP Syslog",
+    L"\u0425\u043e\u0441\u0442:",
+    L"\u041f\u043e\u0440\u0442:",
+    L"\u0421\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c && \u041f\u0440\u0438\u043c\u0435\u043d\u0438\u0442\u044c",
+    L"\u041e\u0442\u043c\u0435\u043d\u0430",
+    L"\u041e\u0442\u043a\u0440\u044b\u0442\u044c config.ini",
+    L"\u0424\u0430\u0439\u043b: %s",
+    L"WheaSentinel \u2014 \u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438",
+    L"URL \u0432\u0435\u0431\u0445\u0443\u043a\u0430 \u0434\u043e\u043b\u0436\u0435\u043d \u043d\u0430\u0447\u0438\u043d\u0430\u0442\u044c\u0441\u044f \u0441 http:// \u0438\u043b\u0438 https://.",
+    L"\u0423\u043a\u0430\u0436\u0438\u0442\u0435 \u0445\u043e\u0441\u0442 Syslog (\u0438\u043c\u044f \u0438\u043b\u0438 IP)."
+};
+
+const SettingsText* const SETTINGS_PACKS[] = { &SETTINGS_PT, &SETTINGS_EN, &SETTINGS_ES, &SETTINGS_FR, &SETTINGS_DE, &SETTINGS_ZH, &SETTINGS_JA, &SETTINGS_RU };
+
+const SettingsText& ST() { return *SETTINGS_PACKS[(int)g_lang]; }
 
 const COLORREF COL_EDIT_BG = RGB(45, 45, 48);
 HBRUSH g_brSettingsBg   = NULL;
@@ -4819,10 +5598,7 @@ void ShowSettingsModal(HWND owner) {
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE: {
-            g_fontBold  = CreateFontW(15, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-            g_fontReg   = CreateFontW(15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-            g_fontSmall = CreateFontW(13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-            g_fontTiny  = CreateFontW(11, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+            CreateUiFonts();
 
             // v2.0.2: bottom bar re-laid out to fit the Settings (Cfg / Config) button
             g_btnSettings = CreateWindowW(L"BUTTON", L().btnSettings, WS_VISIBLE | WS_CHILD | BS_PUSHBUTTON,
@@ -4868,9 +5644,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_COMMAND:
             switch (LOWORD(wParam)) {
                 case ID_BTN_LANG:
-                    g_lang = (g_lang == AppLang::PT) ? AppLang::EN : AppLang::PT;
-                    SaveLangPref(g_lang);
-                    ApplyLanguageUI();
+                    ShowLanguageMenu(hwnd);
                     break;
                 case ID_TRAY_OSD:
                     g_cfg.osdMode = !g_cfg.osdMode;
@@ -4940,6 +5714,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 case ID_TRAY_EXIT:
                     SaveWindowPositionToConfig(hwnd);
                     DestroyWindow(hwnd);
+                    break;
+                default:
+                    if (LOWORD(wParam) >= ID_LANG_BASE && LOWORD(wParam) < ID_LANG_BASE + LANG_COUNT)
+                        SetLanguage((AppLang)(LOWORD(wParam) - ID_LANG_BASE));
                     break;
             }
             return 0;
