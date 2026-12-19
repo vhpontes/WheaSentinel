@@ -134,4 +134,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $v = "${{ steps.ver.outputs.version }}"
-          gh release create $v (Get-ChildItem dist -File).FullName --repo "${{ github.repository }}" --title "WheaSentinel $v" --notes-file release_notes.md --verify-tag
+          $files = (Get-ChildItem dist -File).FullName
+          # A release may already exist (e.g. created from the GitHub web UI together with the tag):
+          # then attach the build to it instead of failing.
+          gh release view $v --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $v $files --repo "${{ github.repository }}" --clobber
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            gh release edit $v --repo "${{ github.repository }}" --title "WheaSentinel $v" --notes-file release_notes.md --draft=false
+          } else {
+            gh release create $v $files --repo "${{ github.repository }}" --title "WheaSentinel $v" --notes-file release_notes.md --verify-tag
+          }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
