@@ -8,6 +8,6 @@ This product includes software developed by Victor Hugo Manata Pontes
 The application icon and images were generated with AI tools (see THIRD_PARTY_NOTICES.md).
 
 Third-party components redistributed with WheaSentinel releases (PawnIOLib.dll,
-IntelMSR.bin, RyzenSMU.bin; the .bin files are obtained from PawnIO, origin to be confirmed) and components it installs or loads at run time
+IntelMSR.bin, RyzenSMU.bin; the .bin files are the signed PawnIO modules, see THIRD_PARTY_NOTICES.md) and components it installs or loads at run time
 (PawnIO driver, GPU vendor libraries) keep their own licences. See
 THIRD_PARTY_NOTICES.md.

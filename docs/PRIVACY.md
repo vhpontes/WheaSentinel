@@ -55,6 +55,6 @@ The destination is entirely yours; WheaSentinel does not contact any other serve
 - GPU vendor libraries already present on the system (AMD ADL, NVIDIA NVML) are loaded dynamically, not redistributed.
 
 ## 7. Licence and security
-- WheaSentinel is licensed under the **Apache License 2.0** ([LICENSE](../LICENSE), [NOTICE](../NOTICE)). It grants copyright and patent rights, requires keeping the notices, and gives no warranty. Third-party components keep their own licences: see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) (PawnIOLib and the `.bin` modules, obtained from PawnIO with origin still to be confirmed, are treated as LGPL-2.1-or-later; the PawnIO driver is GPL-2.0-or-later and is not redistributed). The icon and images are AI-generated.
+- WheaSentinel is licensed under the **Apache License 2.0** ([LICENSE](../LICENSE), [NOTICE](../NOTICE)). It grants copyright and patent rights, requires keeping the notices, and gives no warranty. Third-party components keep their own licences: see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) (PawnIOLib and the `.bin` modules, signed modules from PawnIO whose compiled code was verified against the upstream sources, are LGPL-2.1-or-later; the PawnIO driver is GPL-2.0-or-later and is not redistributed). The icon and images are AI-generated.
 - Vulnerability reporting: see [SECURITY.md](../SECURITY.md).
 - Every release publishes `SHA256SUMS.txt`; see "Verifying a download" in the [README](../README.md#verifying-a-download).
