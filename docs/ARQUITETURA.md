@@ -1,4 +1,5 @@
 ﻿# Arquitetura Técnica e Especificação — WheaSentinel
+> **Obsoleto (v1.x).** Este documento descreve a versão antiga baseada no Libre Hardware Monitor e não corresponde mais ao programa atual. Veja o [README.pt-BR.md](../README.pt-BR.md), o [CHANGELOG.md](../CHANGELOG.md) e os [ADRs](pt-BR/adr/README.md).
 
 ## 1. Visão Geral da Arquitetura
 

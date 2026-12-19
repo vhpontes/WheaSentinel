@@ -93,7 +93,7 @@ jobs:
         run: |
           $v = "${{ steps.ver.outputs.version }}"
           New-Item -ItemType Directory -Force dist | Out-Null
-          Compress-Archive -Path WheaSentinel.exe,PawnIOLib.dll,IntelMSR.bin,RyzenSMU.bin -DestinationPath "dist/WheaSentinel_Portable_$v.zip"
+          Compress-Archive -Path WheaSentinel.exe,PawnIOLib.dll,IntelMSR.bin,RyzenSMU.bin,LICENSE,NOTICE,THIRD_PARTY_NOTICES.md,licenses/LGPL-2.1.txt -DestinationPath "dist/WheaSentinel_Portable_$v.zip"
           Copy-Item "WheaSentinel_Setup_$v.exe",WheaSentinel.exe,PawnIOLib.dll,IntelMSR.bin,RyzenSMU.bin dist/
           Push-Location dist
           Get-ChildItem -File | Sort-Object Name | ForEach-Object {

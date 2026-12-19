@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Victor Hugo Manata Pontes — M-Labs (Powered by MANATA)
+// Licensed under the Apache License, Version 2.0; see LICENSE and THIRD_PARTY_NOTICES.md.
 #ifndef UNICODE
 #define UNICODE
 #endif

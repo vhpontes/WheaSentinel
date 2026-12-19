@@ -4,6 +4,7 @@
 
 [![Release](https://img.shields.io/github/v/release/vhpontes/WheaSentinel?color=4fc3f7&label=Release)](https://github.com/vhpontes/WheaSentinel/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20(x64)-0078d7)](#requirements--installation)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue)](LICENSE)
 [![Compliance](https://img.shields.io/badge/Audit-SHA--256%20%2B%20SMBIOS-66bb6a)](#key-features-v240)
 
 Read this documentation in **[Português do Brasil (README.pt-BR.md)](README.pt-BR.md)** | **[AI Agent Handoff Guide (AI_HANDOFF.md)](AI_HANDOFF.md)**.
@@ -206,6 +207,8 @@ Tested something else? Open a **[Hardware report](https://github.com/vhpontes/Wh
 - **[AI Agent Handoff Guide](AI_HANDOFF.md)**
 - **[Roadmap (English)](ROADMAP.md)** | **[Roadmap (Português)](ROADMAP.pt-BR.md)**
 - **[Changelog](CHANGELOG.md)**
+- **[License (Apache-2.0)](LICENSE)** | **[Third-party notices](THIRD_PARTY_NOTICES.md)**
+- **[Privacy, data handling & requirements](docs/PRIVACY.md)** | **[Security policy](SECURITY.md)**
 - **[Architecture Decision Records (ADRs - EN)](docs/adr/README.md)** | **[Registros de Decisão Arquitetural (ADRs - PT-BR)](docs/pt-BR/adr/README.md)**
 
 ---

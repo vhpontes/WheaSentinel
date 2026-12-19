@@ -1,4 +1,5 @@
 # Technical Architecture & Specification — WheaSentinel
+> **Obsolete (v1.x).** This document describes the old Libre Hardware Monitor based version and no longer matches the current program. See [README.md](../README.md), [CHANGELOG.md](../CHANGELOG.md) and the [ADRs](adr/README.md).
 
 ## 1. Architecture Overview
 
