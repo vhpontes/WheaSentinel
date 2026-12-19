@@ -70,12 +70,15 @@ Remove-Item "PawnIOLib.dll", "installer.res" -Force -ErrorAction SilentlyContinu
 - `README.md` / `README.pt-BR.md`: Bilingual overview, features, INI reference, build commands, and documentation links.
 - `CHANGELOG.md`: Chronological release log.
 - `ROADMAP.md` / `ROADMAP.pt-BR.md`: Completed milestones and future planned work.
+- `docs/PRIVACY.md` / `docs/pt-BR/PRIVACIDADE.md` & `SECURITY.md`: third-party / compliance facing facts (requirements, data read / written / sent, vulnerability reporting).
 - `docs/adr/` & `docs/pt-BR/adr/`: Architecture Decision Records (`ADR-001` through `ADR-014`) kept synchronized across English and Portuguese.
 - **Documentation Rule:** Whenever adding features or changing behavior, update **both** English (`README.md`, `ROADMAP.md`, `docs/adr/`) and Portuguese (`README.pt-BR.md`, `ROADMAP.pt-BR.md`, `docs/pt-BR/adr/`) docs along with `CHANGELOG.md` and `AI_HANDOFF.md`.
 - **Tooling Rule:** Never write Markdown through PowerShell double-quoted strings (the backtick escapes corrupted `AI_HANDOFF.md` and ADR-007 before v2.0.2). Read the current file before overwriting, and change code first (build + test on Windows), docs second.
 
-## 5. Open Items After v2.0.2
-- Windows smoke test of the Settings modal (open from button and tray, Save & Apply, Cancel, invalid URL, OSD mode on/off) before tagging `v2.0.2` and publishing `WheaSentinel_Setup_v2.0.2.exe`.
-- Windows test of the v2.0.2 installer: clean install, upgrade over v2.0.1, shortcuts (Start Menu, Desktop, uninstall link), Apps & features entry, `/uninstall` and `/uninstall /quiet`, PawnIO download on a machine without the driver.
-- `updated_english_readme.md` is now redundant with `README.md` and `docs/adr/README.pt-BR.md` duplicates `docs/pt-BR/adr/README.md`; both can be removed.
-- `WheaSentinel.cpp` still has about 27 older lines with raw UTF-8 accents in PT-BR strings (safe with `-finput-charset=UTF-8`, but not yet converted to `\uXXXX`).
+## 5. Open Items
+- Windows smoke test of v2.3.0 (daily event log, start-up catch-up, Compliance **Event Log** tab; PR #7) and v2.4.0 (evidence bundle ZIP / `bundle.json` / `SHA256SUMS.txt`; PR #9). Neither has been run on Windows yet, and CI only runs on PRs targeting `main`, so PR #9 gets no CI until PR #7 is merged.
+- Tag order: merge PR #7, retarget / merge PR #9, then tag `v2.4.0` (the release workflow checks the version in `WheaSentinel.cpp`, `installer.cpp` and `CHANGELOG.md`).
+- **No `LICENSE` file yet** (owner decision). Third-party reviewers ask for it; `docs/PRIVACY.md` currently says no licence is granted.
+- `docs/ARQUITETURA.md`, `docs/BACKLOG.md`, `docs/CHANGELOG.md` and their `*_english.md` twins describe v1.x (Libre Hardware Monitor web server) and carry an "obsolete" banner; they can be removed.
+- `WheaSentinel.cpp` still has older lines with raw UTF-8 accents in PT-BR strings (safe with `-finput-charset=UTF-8`, but not yet converted to `\uXXXX`).
+- Third-party facing docs: `docs/PRIVACY.md` / `docs/pt-BR/PRIVACIDADE.md` (requirements, what is read / written / sent) and `SECURITY.md`. Update them whenever the network behaviour, written files or `[Fleet]` payload change.

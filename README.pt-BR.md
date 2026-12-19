@@ -206,6 +206,7 @@ Testou em outra máquina? Abra um **[Relato de hardware](https://github.com/vhpo
 - **[Guia de Continuidade para Agentes de IA](AI_HANDOFF.md)**
 - **[Roadmap (Português)](ROADMAP.pt-BR.md)** | **[Roadmap (English)](ROADMAP.md)**
 - **[Histórico de Versões (CHANGELOG)](CHANGELOG.md)**
+- **[Privacidade, tratamento de dados e requisitos](docs/pt-BR/PRIVACIDADE.md)** | **[Política de segurança](SECURITY.md)**
 - **[Registros de Decisão Arquitetural (ADRs - PT-BR)](docs/pt-BR/adr/README.md)** | **[Architecture Decision Records (ADRs - EN)](docs/adr/README.md)**
 
 ---

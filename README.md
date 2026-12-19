@@ -206,6 +206,7 @@ Tested something else? Open a **[Hardware report](https://github.com/vhpontes/Wh
 - **[AI Agent Handoff Guide](AI_HANDOFF.md)**
 - **[Roadmap (English)](ROADMAP.md)** | **[Roadmap (Português)](ROADMAP.pt-BR.md)**
 - **[Changelog](CHANGELOG.md)**
+- **[Privacy, data handling & requirements](docs/PRIVACY.md)** | **[Security policy](SECURITY.md)**
 - **[Architecture Decision Records (ADRs - EN)](docs/adr/README.md)** | **[Registros de Decisão Arquitetural (ADRs - PT-BR)](docs/pt-BR/adr/README.md)**
 
 ---
