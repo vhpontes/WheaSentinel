@@ -24,7 +24,7 @@ jobs:
       - name: Install the MinGW-w64 cross compiler
         run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix
 
-      - uses: github/codeql-action/init@v3
+      - uses: github/codeql-action/init@v4
         with:
           languages: c-cpp
           build-mode: manual
@@ -37,6 +37,6 @@ jobs:
           x86_64-w64-mingw32-g++-posix $FLAGS -c WheaSentinel.cpp -o /tmp/WheaSentinel.o
           x86_64-w64-mingw32-g++-posix $FLAGS -c installer.cpp -o /tmp/installer.o
 
-      - uses: github/codeql-action/analyze@v3
+      - uses: github/codeql-action/analyze@v4
         with:
           category: "/language:c-cpp"
