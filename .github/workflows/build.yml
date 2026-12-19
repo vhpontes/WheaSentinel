@@ -9,6 +9,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write       # build provenance attestation (tags only)
+  attestations: write   # build provenance attestation (tags only)
 
 env:
   CXXFLAGS: -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode
@@ -88,6 +90,43 @@ jobs:
           done
           exit $bad
 
+      - name: Generate SBOM (CycloneDX 1.5)
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $num = $v.TrimStart('v')
+          function Sha($f) { (Get-FileHash $f -Algorithm SHA256).Hash.ToLower() }
+          function Comp($type, $name, $file, $lic, $url, $desc) {
+            [ordered]@{
+              type = $type; name = $name; description = $desc
+              hashes = @(@{ alg = 'SHA-256'; content = (Sha $file) })
+              licenses = @(@{ license = @{ id = $lic } })
+              externalReferences = @(@{ type = 'website'; url = $url })
+            }
+          }
+          $sbom = [ordered]@{
+            bomFormat = 'CycloneDX'; specVersion = '1.5'; version = 1
+            serialNumber = "urn:uuid:$([guid]::NewGuid())"
+            metadata = [ordered]@{
+              timestamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+              component = [ordered]@{
+                type = 'application'; name = 'WheaSentinel'; version = $num
+                licenses = @(@{ license = @{ id = 'Apache-2.0' } })
+                hashes = @(@{ alg = 'SHA-256'; content = (Sha 'WheaSentinel.exe') })
+                purl = "pkg:github/vhpontes/WheaSentinel@$v"
+              }
+            }
+            components = @(
+              (Comp 'library' 'PawnIOLib.dll' 'PawnIOLib.dll' 'LGPL-2.1-or-later' 'https://github.com/namazso/PawnIO' 'Unmodified upstream user-mode library, loaded dynamically'),
+              (Comp 'data' 'IntelMSR.bin' 'IntelMSR.bin' 'LGPL-2.1-or-later' 'https://github.com/namazso/PawnIO.Modules' 'Signed PawnIO module'),
+              (Comp 'data' 'RyzenSMU.bin' 'RyzenSMU.bin' 'LGPL-2.1-or-later' 'https://github.com/namazso/PawnIO.Modules' 'Signed PawnIO module'),
+              [ordered]@{ type = 'library'; name = 'GCC runtime (libgcc, libstdc++) and MinGW-w64 runtime'; description = 'Statically linked; GCC Runtime Library Exception'; externalReferences = @(@{ type = 'website'; url = 'https://gcc.gnu.org' }) }
+            )
+          }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $sbom | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 dist/WheaSentinel.sbom.cdx.json
+          Get-Content dist/WheaSentinel.sbom.cdx.json | ConvertFrom-Json | Out-Null   # fails the step if the JSON is invalid
+
       - name: Package portable ZIP and SHA-256 checksums
         shell: pwsh
         run: |
@@ -107,6 +146,19 @@ jobs:
         with:
           name: WheaSentinel-${{ steps.ver.outputs.version }}
           path: dist/
+
+      - name: Attest build provenance
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'dist/*.exe, dist/*.zip, dist/*.dll'
+
+      - name: Attest SBOM for WheaSentinel.exe
+        if: github.ref_type == 'tag'
+        uses: actions/attest-sbom@v2
+        with:
+          subject-path: dist/WheaSentinel.exe
+          sbom-path: dist/WheaSentinel.sbom.cdx.json
 
       - name: Extract release notes from CHANGELOG.md
         if: github.ref_type == 'tag'
