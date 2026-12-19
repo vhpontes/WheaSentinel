@@ -12,6 +12,7 @@ Respostas às perguntas que revisões de segurança, compliance e compras costum
 | Produto | Ferramenta local de diagnóstico para Windows 10/11 x64 (WHEA / PCIe, temperaturas, log de eventos, pacote de evidências) |
 | Mantenedor | Único: Victor Hugo Manata Pontes — M-Labs (Powered by MANATA) |
 | Repositório | https://github.com/vhpontes/WheaSentinel (público) |
+| Titularidade do repositório | ✅ Repositório individual: pertence à conta pessoal `vhpontes` no GitHub (tipo User, não organização), não é fork e é um repositório único e independente deste projeto. Não pertence a uma organização; se algum programa exigir repositório de organização, seria uma transferência, que não foi feita |
 | Linguagem / build | C++17, Win32; MinGW-w64 (MSYS2 UCRT64) no GitHub Actions |
 | Última release | v2.4.0 (2026-12-19) |
 
