@@ -7,7 +7,7 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue)](LICENSE)
 [![Compliance](https://img.shields.io/badge/Audit-SHA--256%20%2B%20SMBIOS-66bb6a)](#key-features-v240)
 
-Read this documentation in **[Português do Brasil (README.pt-BR.md)](README.pt-BR.md)** | **[AI Agent Handoff Guide (AI_HANDOFF.md)](AI_HANDOFF.md)**.
+Read this documentation in **[Português do Brasil (README.pt-BR.md)](README.pt-BR.md)** | Short translations: **[Español](docs/i18n/README.es.md)** · **[Français](docs/i18n/README.fr.md)** · **[Deutsch](docs/i18n/README.de.md)** · **[简体中文](docs/i18n/README.zh-CN.md)** · **[日本語](docs/i18n/README.ja.md)** · **[Русский](docs/i18n/README.ru.md)** | **[AI Agent Handoff Guide (AI_HANDOFF.md)](AI_HANDOFF.md)**.
 
 ---
 
