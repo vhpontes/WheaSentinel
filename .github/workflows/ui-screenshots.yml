@@ -8,8 +8,6 @@ name: UI language screenshots
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ ci/ui-language-screenshots ]   # TEMPORARY: lets the first run start before the file is on main
 
 permissions:
   contents: write   # pushes the PNGs to the ui-screenshots-output branch so they can be viewed on GitHub
