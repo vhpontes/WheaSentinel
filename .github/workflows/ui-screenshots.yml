@@ -70,7 +70,7 @@ jobs:
             $p = Start-Process -FilePath .\WheaSentinel.exe -PassThru
             Start-Sleep -Seconds 6
             Shot "panel_$lang"
-            $h = [Win.W]::FindWindow("WheaSentinelWndClass", $null)
+            $h = [Win.W]::FindWindow("WheaSentinelWndClass", [NullString]::Value)
             if ($h -ne [IntPtr]::Zero) {
               [Win.W]::PostMessage($h, 0x0111, [IntPtr]$ID_TRAY_SETTINGS, [IntPtr]::Zero) | Out-Null
               Start-Sleep -Seconds 3
