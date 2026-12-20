@@ -5010,12 +5010,12 @@ const SettingsText SETTINGS_PT = {
 
 const SettingsText SETTINGS_EN = {
     L"Settings \u2014 WheaSentinel v2.4.0",
-    L"Thresholds & Polling [Thresholds]",
+    L"Thresholds && Polling [Thresholds]",
     L"Polling interval (ms, 500\u201310000)",
     L"CPU alert (\u00b0C, 50\u2013115)",
     L"GPU alert (\u00b0C, 50\u2013115)",
     L"NVMe alert (\u00b0C, 45\u201395)",
-    L"Display & OSD [Display]",
+    L"Display && OSD [Display]",
     L"Start minimized to tray",
     L"Always on top",
     L"Transparent OSD overlay (click-through)",
@@ -5099,7 +5099,7 @@ const SettingsText SETTINGS_FR = {
     L"T\u00e9l\u00e9m\u00e9trie [Telemetry]",
     L"Journal CSV de t\u00e9l\u00e9m\u00e9trie continu",
     L"Intervalle CSV (s, 1\u20133600)",
-    L"R\u00e9tention du journal quotidien (jours, 0 = illimit\u00e9e)",
+    L"R\u00e9tention du journal (jours, 0 = toujours)",
     L"Fen\u00eatre du dossier de preuves (h, 1\u2013168)",
     L"Transfert vers la flotte [Fleet]",
     L"Envoyer un Webhook JSON (HTTP / HTTPS)",
@@ -5107,7 +5107,7 @@ const SettingsText SETTINGS_FR = {
     L"Envoyer en Syslog UDP",
     L"H\u00f4te :",
     L"Port :",
-    L"Enregistrer && Appliquer",
+    L"Appliquer",
     L"Annuler",
     L"Ouvrir config.ini",
     L"Fichier : %s",
@@ -5118,12 +5118,12 @@ const SettingsText SETTINGS_FR = {
 
 const SettingsText SETTINGS_DE = {
     L"Einstellungen \u2014 WheaSentinel v2.4.0",
-    L"Schwellwerte & Abfrage [Thresholds]",
+    L"Schwellwerte && Abfrage [Thresholds]",
     L"Abfrageintervall (ms, 500\u201310000)",
     L"CPU-Alarm (\u00b0C, 50\u2013115)",
     L"GPU-Alarm (\u00b0C, 50\u2013115)",
     L"NVMe-Alarm (\u00b0C, 45\u201395)",
-    L"Anzeige & OSD [Display]",
+    L"Anzeige && OSD [Display]",
     L"Minimiert im Infobereich starten",
     L"Immer im Vordergrund",
     L"Transparentes OSD-Overlay (Click-Through)",
@@ -5135,7 +5135,7 @@ const SettingsText SETTINGS_DE = {
     L"Telemetrie [Telemetry]",
     L"Kontinuierliches CSV-Telemetrieprotokoll",
     L"CSV-Intervall (s, 1\u20133600)",
-    L"Aufbewahrung des Tagesprotokolls (Tage, 0 = unbegrenzt)",
+    L"Tagesprotokoll behalten (Tage, 0 = immer)",
     L"Zeitfenster des Beweispakets (h, 1\u2013168)",
     L"Flottenweiterleitung [Fleet]",
     L"JSON-Webhook senden (HTTP / HTTPS)",
@@ -5143,7 +5143,7 @@ const SettingsText SETTINGS_DE = {
     L"UDP-Syslog senden",
     L"Host:",
     L"Port:",
-    L"Speichern && Anwenden",
+    L"\u00dcbernehmen",
     L"Abbrechen",
     L"config.ini \u00f6ffnen",
     L"Datei: %s",
@@ -5243,7 +5243,7 @@ const SettingsText SETTINGS_RU = {
     L"\u0422\u0435\u043b\u0435\u043c\u0435\u0442\u0440\u0438\u044f [Telemetry]",
     L"\u041d\u0435\u043f\u0440\u0435\u0440\u044b\u0432\u043d\u044b\u0439 CSV-\u0436\u0443\u0440\u043d\u0430\u043b \u0442\u0435\u043b\u0435\u043c\u0435\u0442\u0440\u0438\u0438",
     L"\u0418\u043d\u0442\u0435\u0440\u0432\u0430\u043b CSV (\u0441, 1\u20133600)",
-    L"\u0425\u0440\u0430\u043d\u0435\u043d\u0438\u0435 \u0435\u0436\u0435\u0434\u043d\u0435\u0432\u043d\u043e\u0433\u043e \u0436\u0443\u0440\u043d\u0430\u043b\u0430 (\u0434\u043d\u0435\u0439, 0 = \u0432\u0441\u0435\u0433\u0434\u0430)",
+    L"\u0425\u0440\u0430\u043d\u0435\u043d\u0438\u0435 \u0436\u0443\u0440\u043d\u0430\u043b\u0430 (\u0434\u043d\u0435\u0439, 0 = \u0432\u0441\u0435\u0433\u0434\u0430)",
     L"\u041f\u0435\u0440\u0438\u043e\u0434 \u043f\u0430\u043a\u0435\u0442\u0430 \u0434\u043e\u043a\u0430\u0437\u0430\u0442\u0435\u043b\u044c\u0441\u0442\u0432 (\u0447, 1\u2013168)",
     L"\u041f\u0435\u0440\u0435\u0434\u0430\u0447\u0430 \u0432 \u043f\u0430\u0440\u043a [Fleet]",
     L"\u041e\u0442\u043f\u0440\u0430\u0432\u043b\u044f\u0442\u044c JSON Webhook (HTTP / HTTPS)",
@@ -5251,7 +5251,7 @@ const SettingsText SETTINGS_RU = {
     L"\u041e\u0442\u043f\u0440\u0430\u0432\u043b\u044f\u0442\u044c UDP Syslog",
     L"\u0425\u043e\u0441\u0442:",
     L"\u041f\u043e\u0440\u0442:",
-    L"\u0421\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c && \u041f\u0440\u0438\u043c\u0435\u043d\u0438\u0442\u044c",
+    L"\u041f\u0440\u0438\u043c\u0435\u043d\u0438\u0442\u044c",
     L"\u041e\u0442\u043c\u0435\u043d\u0430",
     L"\u041e\u0442\u043a\u0440\u044b\u0442\u044c config.ini",
     L"\u0424\u0430\u0439\u043b: %s",
@@ -5466,8 +5466,8 @@ void BuildSettingsControls(HWND dlg) {
     SendMessageW(hFile, WM_SETFONT, (WPARAM)g_fontSmall, TRUE);
     y += 24;
     AddSetCtrl(dlg, L"BUTTON", t.btnOpenIni, WS_TABSTOP | BS_PUSHBUTTON, GX, y, 118, 28, IDC_SET_OPENINI);
-    AddSetCtrl(dlg, L"BUTTON", t.btnCancel,  WS_TABSTOP | BS_PUSHBUTTON, 228, y, 90, 28, IDCANCEL);
-    AddSetCtrl(dlg, L"BUTTON", t.btnSave,    WS_TABSTOP | BS_DEFPUSHBUTTON, 324, y, 104, 28, IDOK);
+    AddSetCtrl(dlg, L"BUTTON", t.btnCancel,  WS_TABSTOP | BS_PUSHBUTTON, 214, y, 90, 28, IDCANCEL);
+    AddSetCtrl(dlg, L"BUTTON", t.btnSave,    WS_TABSTOP | BS_DEFPUSHBUTTON, 310, y, 118, 28, IDOK);
 
     // Populate from the live configuration
     SetCtrlInt(dlg, IDC_SET_POLL, g_cfg.pollIntervalMs);
