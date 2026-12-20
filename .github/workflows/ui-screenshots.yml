@@ -52,14 +52,8 @@ jobs:
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-          Add-Type @"
-          using System; using System.Runtime.InteropServices;
-          public class W {
-            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
-            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
-            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-          }
-"@
+          $sig = '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
+          Add-Type -Name W -Namespace Win -MemberDefinition $sig
           New-Item -ItemType Directory -Force shots | Out-Null
           function Shot($name) {
             $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -76,9 +70,9 @@ jobs:
             $p = Start-Process -FilePath .\WheaSentinel.exe -PassThru
             Start-Sleep -Seconds 6
             Shot "panel_$lang"
-            $h = [W]::FindWindow("WheaSentinelWndClass", $null)
+            $h = [Win.W]::FindWindow("WheaSentinelWndClass", $null)
             if ($h -ne [IntPtr]::Zero) {
-              [W]::PostMessage($h, 0x0111, [IntPtr]$ID_TRAY_SETTINGS, [IntPtr]::Zero) | Out-Null
+              [Win.W]::PostMessage($h, 0x0111, [IntPtr]$ID_TRAY_SETTINGS, [IntPtr]::Zero) | Out-Null
               Start-Sleep -Seconds 3
               Shot "settings_$lang"
             } else { Write-Host "Main window not found for $lang" }
