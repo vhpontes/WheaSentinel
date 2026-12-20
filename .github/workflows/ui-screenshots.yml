@@ -1,0 +1,98 @@
+name: UI language screenshots
+
+# Manual smoke test of the multi-language UI (ADR-015) on a real Windows runner.
+# Builds the app and the installer, opens the panel and the Settings modal in each
+# language and takes desktop screenshots, then does the same for the setup prompt.
+# No hardware sensors / PawnIO driver here: the panel shows "waiting for driver",
+# which is enough to check glyphs, fonts and clipped buttons. Nothing is installed.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CXXFLAGS: -O2 -std=c++17 -finput-charset=UTF-8 -mwindows -municode
+  APP_LIBS: -luser32 -lgdi32 -ldxgi -lpdh -lwevtapi -lshell32 -lcomctl32 -ladvapi32 -lbcrypt -lwinhttp -lws2_32 -static
+
+jobs:
+  screenshots:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSYS2 MinGW-w64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-binutils
+
+      - name: Fetch PawnIOLib.dll (from the latest published release)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = gh release list --repo "${{ github.repository }}" --exclude-drafts --limit 20 --json tagName,isPrerelease --jq '[.[] | select(.isPrerelease == false)][0].tagName'
+          gh release download $tag --repo "${{ github.repository }}" --pattern PawnIOLib.dll --clobber
+          if (-not (Test-Path PawnIOLib.dll)) { Write-Error "PawnIOLib.dll not found"; exit 1 }
+
+      - name: Compile WheaSentinel.exe and the installer
+        shell: msys2 {0}
+        run: |
+          set -e
+          windres WheaSentinel.rc -O coff -o WheaSentinel.res
+          g++ $CXXFLAGS WheaSentinel.cpp WheaSentinel.res -o WheaSentinel.exe $APP_LIBS
+          windres installer.rc -O coff -o installer.res
+          g++ $CXXFLAGS installer.cpp installer.res -o WheaSentinel_Setup.exe -luser32 -lshell32 -ladvapi32 -lole32 -luuid -static
+
+      - name: Screenshots (panel, Settings modal, setup prompt) in 8 languages
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          Add-Type @"
+          using System; using System.Runtime.InteropServices;
+          public class W {
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+          }
+"@
+          New-Item -ItemType Directory -Force shots | Out-Null
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("shots/$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+          }
+          $ID_TRAY_SETTINGS = 312
+          foreach ($lang in 'PT','EN','ES','FR','DE','ZH','JA','RU') {
+            New-Item -Path HKCU:\Software\WheaSentinel -Force | Out-Null
+            Set-ItemProperty -Path HKCU:\Software\WheaSentinel -Name Language -Value $lang
+            $p = Start-Process -FilePath .\WheaSentinel.exe -PassThru
+            Start-Sleep -Seconds 6
+            Shot "panel_$lang"
+            $h = [W]::FindWindow("WheaSentinelWndClass", $null)
+            if ($h -ne [IntPtr]::Zero) {
+              [W]::PostMessage($h, 0x0111, [IntPtr]$ID_TRAY_SETTINGS, [IntPtr]::Zero) | Out-Null
+              Start-Sleep -Seconds 3
+              Shot "settings_$lang"
+            } else { Write-Host "Main window not found for $lang" }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Get-Process WheaSentinel -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep -Seconds 1
+            # Setup prompt (first message box). Never confirmed, so nothing is installed.
+            $s = Start-Process -FilePath .\WheaSentinel_Setup.exe -ArgumentList "/$($lang.ToLower())" -PassThru
+            Start-Sleep -Seconds 3
+            Shot "setup_$lang"
+            Stop-Process -Id $s.Id -Force -ErrorAction SilentlyContinue
+          }
+          Remove-Item -Recurse -Force HKCU:\Software\WheaSentinel -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-language-screenshots
+          path: shots/*.png
+          if-no-files-found: error
