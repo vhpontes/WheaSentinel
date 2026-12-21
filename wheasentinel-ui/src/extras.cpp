@@ -213,10 +213,15 @@ void Telemetry::dispatchWebhook(size_t count, bool test) {
   char host[MAX_COMPUTERNAME_LENGTH + 1] = {0};
   DWORD len = sizeof host;
   GetComputerNameA(host, &len);
+  const WheaEvent* first = nullptr;  // o mais novo que não é filtrado
+  if (!test)
+    for (const WheaEvent& e : events)
+      if (!e.ignored) { first = &e; break; }
+  if (!test && !first) return;
   std::string summary = "Teste de alerta do WheaSentinel";
   std::string body = "{\"source\":\"WheaSentinel\",\"host\":\"" + jsonEscape(host) + "\"";
   if (!test) {
-    const WheaEvent& e = events.front();
+    const WheaEvent& e = *first;
     summary = "WHEA " + std::to_string(e.id) + ": " + e.device + " (" + std::to_string(count) + ")";
     body += ",\"event_id\":" + std::to_string(e.id) + ",\"new_events\":" + std::to_string(count) + ",\"hardware_id\":\"" +
             jsonEscape(e.vendorDevice) + "\",\"location\":\"" + jsonEscape(e.bdf) + "\",\"sha256\":\"" + e.hash + "\"";
@@ -224,7 +229,11 @@ void Telemetry::dispatchWebhook(size_t count, bool test) {
   body += ",\"summary\":\"" + jsonEscape(summary) + "\",\"content\":\"" + jsonEscape("[WheaSentinel | " + std::string(host) + "] " + summary) + "\"}";
   Pending p;
   if (!test)
-    for (size_t i = 0; i < count && i < events.size(); ++i) p.uids.push_back(events[i].uid);
+    for (WheaEvent& e : events) {
+      if (p.uids.size() >= count) break;
+      if (e.ignored) continue;
+      p.uids.push_back(e.uid);
+    }
   p.test = test;
   p.ok = std::async(std::launch::async, postJson, wide(settings.webhookUrl), body);
   pending_.push_back(std::move(p));
@@ -238,7 +247,10 @@ void Telemetry::pollWebhook() {
     if (p.test) webhookTest = ok ? 1 : -1;
     for (uint64_t uid : p.uids)
       for (WheaEvent& e : events)
-        if (e.uid == uid) e.webhookSent = ok;
+        if (e.uid == uid) {
+          e.webhookSent = ok;
+          e.webhookTried = true;
+        }
     pending_.erase(pending_.begin() + i);
   }
 }

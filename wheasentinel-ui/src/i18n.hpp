@@ -19,6 +19,8 @@ enum class Lang { PT = 0, EN = 1 };
   X(TestHook,      "Testar webhook",                      "Test webhook") \
   X(HookOk,        "Aceito pelo servidor.",               "Accepted by the server.") \
   X(HookFail,      "Falhou.",                             "Failed.") \
+  X(NotSent,       "Não enviado",                         "Not sent") \
+  X(ActIgnored,    "Dispositivo filtrado: não conta nos alertas", "Filtered device: not counted in alerts") \
   X(KpiCpuLoad,    "CARGA DA CPU",                        "CPU LOAD") \
   X(NoReading,     "N/D",                                 "N/A") \
   X(Monitoring,    "Monitorando",                         "Monitoring") \

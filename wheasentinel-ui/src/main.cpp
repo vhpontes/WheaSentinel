@@ -210,8 +210,11 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
 
     data.update(io.DeltaTime > 0 ? io.DeltaTime : 1.0f / 60.0f);
     if (data.takeNewEventFlag()) {  // alertas do canal "bandeja" e bipe
+      std::string dev;  // o mais novo que não é filtrado
+      for (const auto& e : data.events)
+        if (!e.ignored) { dev = e.device; break; }
       if (data.settings.trayBalloon)
-        showBalloon(L"WheaSentinel", widen(ws::tr(ws::S::TrayNewEvent)) + L": " + widen(data.events.front().device.c_str()));
+        showBalloon(L"WheaSentinel", widen(ws::tr(ws::S::TrayNewEvent)) + L": " + widen(dev.c_str()));
       if (data.settings.beep) MessageBeep(MB_ICONWARNING);
     }
 

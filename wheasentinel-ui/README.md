@@ -32,6 +32,8 @@ Para builds reproduzíveis, fixe versões: `cmake -B build -DIMGUI_GIT_TAG=<sha>
 
 Faixa de estado (Saudável / Atenção / Crítico), quatro cartões, matriz por núcleo (temperatura, clock, VID e throttling; exige PawnIO e administrador) e layout compacto para janela estreita. Não há WHEA por núcleo.
 
+Como no app clássico, o ID 17 de `VEN_1002&DEV_AAE0` e dos dispositivos em `C:\tmp\whea_ignore.txt` aparece na lista como informativo, mas não entra em contadores, estado nem alertas.
+
 - Histórico de 24 h em intervalos de 30 s, gravado em `C:\tmp\WheaSentinel_UI_history.txt`; o tempo com o app fechado fica como lacuna.
 - Potência do pacote pelo RAPL; clock e VID pelo MSR `0x198` (o VID é a tensão pedida, não medida no Vcore). Potência de GPU só em NVIDIA (NVML).
 - Gravação CSV a cada 5 s em `C:\tmp`, webhook JSON (POST) para eventos WHEA novos e relatório HTML.

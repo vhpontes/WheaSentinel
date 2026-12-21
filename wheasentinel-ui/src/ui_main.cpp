@@ -92,6 +92,8 @@ const char* kindAction(EventKind k) {
   }
 }
 
+const char* actionText(const WheaEvent& e) { return e.ignored ? tr(S::ActIgnored) : kindAction(e.kind); }
+
 float uiScale() { return ImGui::GetIO().FontGlobalScale; }
 
 // ---- Tempo relativo ("há 12 min") ------------------------------------------
@@ -650,6 +652,7 @@ void UiMain::drawKpiRow(bool compact) {
     sparkBg(dl, p, sz);
     const int64_t now = static_cast<int64_t>(std::time(nullptr));
     for (const auto& e : data_.events) {
+      if (e.ignored) continue;
       const float ago = static_cast<float>(now - e.epoch);
       if (ago < 0 || ago > 24 * 3600.0f) continue;
       const float x = p.x + sz.x * (1.0f - ago / (24 * 3600.0f));
@@ -799,7 +802,7 @@ void UiMain::drawEventCards() {
     ImGui::Indent(4 * sc);
     ImGui::TextUnformatted(e.device.c_str());
     ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-    ImGui::TextWrapped("-> %s", kindAction(e.kind));
+    ImGui::TextWrapped("-> %s", actionText(e));
     ImGui::PopStyleColor();
     if (sel) {
       ImGui::Spacing();
@@ -1017,11 +1020,11 @@ void UiMain::drawEvents(float w, float h) {
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2);
         const float colW = ImGui::GetContentRegionAvail().x;
         ImGui::TextUnformatted(ellipsize(e.device, colW).c_str());
-        ImGui::TextColored(kDim, "-> %s", ellipsize(kindAction(e.kind), colW - 22).c_str());
+        ImGui::TextColored(kDim, "-> %s", ellipsize(actionText(e), colW - 22).c_str());
         if (rowHover) {
           ImGui::BeginTooltip();
           monoText(kDim, "%s", e.timestamp.c_str());
-          ImGui::TextColored(kText, "%s: %s", tr(S::SuggestAction), kindAction(e.kind));
+          ImGui::TextColored(kText, "%s: %s", tr(S::SuggestAction), actionText(e));
           ImGui::EndTooltip();
         }
         ImGui::PopID();
@@ -1061,17 +1064,17 @@ void UiMain::drawEventDetails(float h) {
   field(S::VendorDevice, [&] { monoText(kCyan, "%s", ev->vendorDevice.c_str()); });
   field(S::Description, [&] { ImGui::TextWrapped("%s", kindDesc(ev->kind)); });
   if (!ev->detail.empty()) field(S::AerDetail, [&] { ImGui::TextWrapped("%s", ev->detail.c_str()); });
-  field(S::SuggestAction, [&] { ImGui::TextColored(kAmber, "%s", kindAction(ev->kind)); });
+  field(S::SuggestAction, [&] { ImGui::TextColored(kAmber, "%s", actionText(*ev)); });
   field(S::AlertStatus, [&] {
-    auto chan = [&](const char* name, bool enabled, bool sent) {
+    auto chan = [&](const char* name, bool enabled, bool tried, bool sent) {
       ImGui::TextUnformatted(name);
       ImGui::SameLine();
-      ImGui::TextColored(!enabled ? kDim : sent ? kGreen : kAmber, "%s",
-                         tr(!enabled ? S::Disabled : sent ? S::Sent : S::Failed));
+      ImGui::TextColored(sent ? kGreen : tried ? kAmber : kDim, "%s",
+                         tr(sent ? S::Sent : tried ? S::Failed : enabled ? S::NotSent : S::Disabled));
     };
-    chan(tr(S::Webhook), data_.settings.webhook, ev->webhookSent);
+    chan(tr(S::Webhook), data_.settings.webhook, ev->webhookTried, ev->webhookSent);
     ImGui::SameLine(0, 18);
-    chan(tr(S::Syslog), data_.settings.syslog, ev->syslogSent);
+    chan(tr(S::Syslog), data_.settings.syslog, false, ev->syslogSent);
   });
   field(S::Integrity, [&] {
     ImGui::PushFont(g_fontMono);

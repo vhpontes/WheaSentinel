@@ -67,6 +67,8 @@ struct WheaEvent {
   std::string detail;        // bits AER decodificados
   std::string hash;          // SHA-256 do XML do evento
   bool webhookSent = false;
+  bool webhookTried = false;  // "Falhou" só vale para o que foi de fato enviado
+  bool ignored = false;       // ID 17 de dispositivo filtrado: listado, mas fora de contadores e alertas
   bool syslogSent = false;
 };
 

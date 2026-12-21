@@ -26,8 +26,8 @@ const char* severityName(Severity s) {
   return tr(s == Severity::Critical ? S::SevCrit : s == Severity::Warning ? S::SevWarn : S::SevInfo);
 }
 
-const char* alertName(bool enabled, bool sent) {
-  return tr(!enabled ? S::Disabled : sent ? S::Sent : S::Failed);
+const char* alertName(bool enabled, bool tried, bool sent) {
+  return tr(sent ? S::Sent : tried ? S::Failed : enabled ? S::NotSent : S::Disabled);
 }
 
 // Campo CSV entre aspas (aspas internas duplicadas).
@@ -85,8 +85,8 @@ std::string ExportAuditCsv(const std::vector<const WheaEvent*>& rows, bool withD
     std::vector<std::string> c = {severityName(e->sev), formatTime(e->epoch, "%Y-%m-%d %H:%M:%S"),
                                   std::to_string(e->id), e->device};
     if (withDecoding) {
-      c.insert(c.end(), {e->bdf, e->vendorDevice, kindDesc(e->kind), e->detail, alertName(st.webhook, e->webhookSent),
-                         alertName(st.syslog, e->syslogSent), e->hash});
+      c.insert(c.end(), {e->bdf, e->vendorDevice, kindDesc(e->kind), e->detail, alertName(st.webhook, e->webhookTried, e->webhookSent),
+                         alertName(st.syslog, false, e->syslogSent), e->hash});
     }
     line(c);
   }
@@ -151,8 +151,8 @@ std::string ExportEventTxt(const WheaEvent& e, const Settings& st, bool simulate
   field(S::VendorDevice, e.vendorDevice);
   field(S::Description, kindDesc(e.kind));
   if (!e.detail.empty()) field(S::AerDetail, e.detail);
-  field(S::Webhook, alertName(st.webhook, e.webhookSent));
-  field(S::Syslog, alertName(st.syslog, e.syslogSent));
+  field(S::Webhook, alertName(st.webhook, e.webhookTried, e.webhookSent));
+  field(S::Syslog, alertName(st.syslog, false, e.syslogSent));
   field(S::Integrity, e.hash);
   f.close();
   return f ? path : "";

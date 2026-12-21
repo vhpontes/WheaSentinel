@@ -586,6 +586,23 @@ std::wstring between(const std::wstring& xml, const std::wstring& a, wchar_t end
 
 unsigned long number(const std::wstring& s) { return std::wcstoul(s.c_str(), nullptr, 0); }
 
+// Mesma regra do WheaSentinel clássico: VEN_1002&DEV_AAE0 (áudio HDMI da Radeon) e o que estiver
+// em C:\tmp\whea_ignore.txt (um "VEN_xxxx&DEV_xxxx" por linha; '#' comenta).
+bool isIgnored(const std::string& vendorDevice) {
+  std::string tag = vendorDevice;
+  std::replace(tag.begin(), tag.end(), ' ', '&');
+  if (tag == "VEN_1002&DEV_AAE0") return true;
+  std::ifstream f("C:\\tmp\\whea_ignore.txt");
+  std::string line;
+  while (std::getline(f, line)) {
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+    if (line.empty() || line[0] == '#') continue;
+    for (char& ch : line) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    if (line == tag) return true;
+  }
+  return false;
+}
+
 std::string decodeAer(unsigned long correctable, unsigned long uncorrectable) {
   std::string r;
   auto add = [&](unsigned long mask, int bit, const char* name) {
@@ -717,6 +734,8 @@ bool Telemetry::readEvents(bool initial) {
           e.vendorDevice = "-";
           e.bdf = "-";
         }
+        e.ignored = e.id == 17 && isIgnored(e.vendorDevice);
+        if (e.ignored) e.sev = Severity::Info;
         e.hash = sha256(xml);
         fresh.push_back(std::move(e));
       }
@@ -728,8 +747,11 @@ bool Telemetry::readEvents(bool initial) {
   hw_->lastRecord = fresh.front().uid;
   events.insert(events.begin(), fresh.begin(), fresh.end());
   if (!initial) {
-    newEventFlag_ = true;
-    dispatchWebhook(fresh.size(), false);
+    const size_t alerts = std::count_if(fresh.begin(), fresh.end(), [](const WheaEvent& e) { return !e.ignored; });
+    if (alerts) {
+      newEventFlag_ = true;
+      dispatchWebhook(alerts, false);
+    }
   }
   return true;
 }
@@ -755,7 +777,7 @@ void Telemetry::thresholdsFor(const Sensor& s, float& warn, float& crit) const {
 int Telemetry::countWhea17() const {
   const int64_t since = static_cast<int64_t>(std::time(nullptr)) - 86400;
   return static_cast<int>(std::count_if(events.begin(), events.end(),
-                                        [&](const WheaEvent& e) { return e.id == 17 && e.epoch >= since; }));
+                                        [&](const WheaEvent& e) { return e.id == 17 && !e.ignored && e.epoch >= since; }));
 }
 
 int Telemetry::countThrottle() const { return simSensors_ ? 0 : hw_->throttleEpisodes; }
@@ -765,6 +787,7 @@ StatusSummary Telemetry::summary() const {
   const int64_t now = static_cast<int64_t>(std::time(nullptr));
   int64_t last = 0;
   for (const auto& e : events) {
+    if (e.ignored) continue;
     if (e.epoch > last) {
       last = e.epoch;
       r.lastErrorAgoSec = std::max<int64_t>(0, now - e.epoch);
@@ -819,7 +842,7 @@ void Telemetry::errorsPerHour(float out[24]) const {
   const int64_t now = static_cast<int64_t>(std::time(nullptr));
   for (const auto& e : events) {
     const int64_t ago = now - e.epoch;
-    if (e.sev != Severity::Critical && ago >= 0 && ago < 86400) out[23 - ago / 3600] += 1.0f;
+    if (!e.ignored && e.sev != Severity::Critical && ago >= 0 && ago < 86400) out[23 - ago / 3600] += 1.0f;
   }
 }
 
