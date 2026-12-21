@@ -1,0 +1,20 @@
+// export.hpp - Exportação da Auditoria WHEA (CSV) e da decodificação de um evento (TXT).
+// Os eventos vêm do log System do Windows; no modo simulado todo arquivo diz DADOS SIMULADOS.
+#pragma once
+#include <string>
+#include <vector>
+
+#include "telemetry.hpp"
+
+namespace ws {
+
+// Grava as linhas na ordem recebida. withDecoding acrescenta as colunas da decodificação de cada evento.
+// Retorna o caminho do arquivo criado em C:\tmp, ou "" em caso de falha.
+std::string ExportAuditCsv(const std::vector<const WheaEvent*>& rows, bool withDecoding, const Settings& st, bool simulated);
+
+// Grava a decodificação de um único evento. Mesmo retorno.
+std::string ExportEventTxt(const WheaEvent& ev, const Settings& st, bool simulated);
+
+const char* kindDesc(EventKind k);
+
+}  // namespace ws

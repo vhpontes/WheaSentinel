@@ -1,0 +1,118 @@
+// export.cpp - ver export.hpp.
+#include "export.hpp"
+
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+
+#include "i18n.hpp"
+
+namespace ws {
+namespace {
+
+const char* const kDir = "C:\\tmp";  // mesma pasta usada pelo WheaSentinel para logs e relatórios
+const char* const kBom = "\xEF\xBB\xBF";
+
+std::string formatTime(std::time_t t, const char* fmt) {
+  std::tm tmv{};
+  localtime_s(&tmv, &t);
+  char b[32];
+  std::strftime(b, sizeof b, fmt, &tmv);
+  return b;
+}
+
+const char* severityName(Severity s) {
+  return tr(s == Severity::Critical ? S::SevCrit : s == Severity::Warning ? S::SevWarn : S::SevInfo);
+}
+
+const char* alertName(bool enabled, bool sent) {
+  return tr(!enabled ? S::Disabled : sent ? S::Sent : S::Failed);
+}
+
+// Campo CSV entre aspas (aspas internas duplicadas).
+std::string quoted(const std::string& v) {
+  std::string r = "\"";
+  for (char c : v) {
+    if (c == '"') r += '"';
+    r += c;
+  }
+  return r + '"';
+}
+
+// Abre C:\tmp\<nome>_<data_hora><ext>; path recebe o caminho completo.
+std::ofstream openExport(const std::string& name, const char* ext, std::string& path) {
+  std::error_code ec;
+  std::filesystem::create_directories(kDir, ec);
+  path = std::string(kDir) + "\\" + name + "_" + formatTime(std::time(nullptr), "%Y%m%d_%H%M%S") + ext;
+  std::ofstream f(path, std::ios::binary);
+  if (f) f << kBom;
+  return f;
+}
+
+}  // namespace
+
+const char* kindDesc(EventKind k) {
+  switch (k) {
+    case EventKind::PcieWhea17: return tr(S::DescPcie);
+    case EventKind::MachineCheck: return tr(S::DescMce);
+    case EventKind::Corrected: return tr(S::DescCorrected);
+    default: return tr(S::DescOther);
+  }
+}
+
+std::string ExportAuditCsv(const std::vector<const WheaEvent*>& rows, bool withDecoding, const Settings& st, bool simulated) {
+  std::string path;
+  std::ofstream f = openExport(withDecoding ? "WheaSentinel_WheaAudit_Detail" : "WheaSentinel_WheaAudit", ".csv", path);
+  if (!f) return "";
+  // O Excel em português espera ';' como separador.
+  const char sep = g_lang == Lang::PT ? ';' : ',';
+  auto line = [&](const std::vector<std::string>& cells) {
+    for (size_t i = 0; i < cells.size(); ++i) {
+      if (i) f << sep;
+      f << quoted(cells[i]);
+    }
+    f << "\r\n";
+  };
+
+  line({tr(simulated ? S::SimulatedData : S::DataSource)});
+  std::vector<std::string> head = {tr(S::Severity), tr(S::Timestamp), tr(S::EventId), tr(S::Device)};
+  if (withDecoding) {
+    for (S k : {S::Location, S::VendorDevice, S::Description, S::AerDetail, S::Webhook, S::Syslog, S::Integrity}) head.push_back(tr(k));
+  }
+  line(head);
+  for (const WheaEvent* e : rows) {
+    std::vector<std::string> c = {severityName(e->sev), formatTime(e->epoch, "%Y-%m-%d %H:%M:%S"),
+                                  std::to_string(e->id), e->device};
+    if (withDecoding) {
+      c.insert(c.end(), {e->bdf, e->vendorDevice, kindDesc(e->kind), e->detail, alertName(st.webhook, e->webhookSent),
+                         alertName(st.syslog, e->syslogSent), e->hash});
+    }
+    line(c);
+  }
+  f.close();
+  return f ? path : "";
+}
+
+std::string ExportEventTxt(const WheaEvent& e, const Settings& st, bool simulated) {
+  std::string path;
+  std::ofstream f = openExport("WheaSentinel_Event_" + std::to_string(e.id) + "_" + std::to_string(e.uid), ".txt", path);
+  if (!f) return "";
+  auto field = [&](S label, const std::string& v) { f << tr(label) << ": " << v << "\r\n"; };
+  f << "WheaSentinel - " << tr(S::Decoder) << "\r\n" << tr(simulated ? S::SimulatedData : S::DataSource) << "\r\n\r\n";
+  f << "RecordId: " << e.uid << "\r\n";
+  field(S::Severity, severityName(e.sev));
+  field(S::Timestamp, formatTime(e.epoch, "%Y-%m-%d %H:%M:%S"));
+  field(S::EventId, std::to_string(e.id));
+  field(S::DevPcie, e.device);
+  field(S::Location, e.bdf);
+  field(S::VendorDevice, e.vendorDevice);
+  field(S::Description, kindDesc(e.kind));
+  if (!e.detail.empty()) field(S::AerDetail, e.detail);
+  field(S::Webhook, alertName(st.webhook, e.webhookSent));
+  field(S::Syslog, alertName(st.syslog, e.syslogSent));
+  field(S::Integrity, e.hash);
+  f.close();
+  return f ? path : "";
+}
+
+}  // namespace ws
