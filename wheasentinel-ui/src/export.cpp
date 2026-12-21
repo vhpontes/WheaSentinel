@@ -1,6 +1,7 @@
 // export.cpp - ver export.hpp.
 #include "export.hpp"
 
+#include <cstdio>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -89,6 +90,48 @@ std::string ExportAuditCsv(const std::vector<const WheaEvent*>& rows, bool withD
     }
     line(c);
   }
+  f.close();
+  return f ? path : "";
+}
+
+std::string ExportReportHtml(const std::vector<const WheaEvent*>& rows, const std::vector<Sensor>& sensors, bool simulated) {
+  std::string path;
+  std::error_code ec;
+  std::filesystem::create_directories(kDir, ec);
+  path = std::string(kDir) + "\\WheaSentinel_Report_" + formatTime(std::time(nullptr), "%Y%m%d_%H%M%S") + ".html";
+  std::ofstream f(path, std::ios::binary);
+  if (!f) return "";
+  auto esc = [](const std::string& v) {
+    std::string o;
+    for (char c : v) o += c == '&' ? "&amp;" : c == '<' ? "&lt;" : c == '>' ? "&gt;" : c == '"' ? "&quot;" : std::string(1, c);
+    return o;
+  };
+  auto row = [&](const char* tag, const std::vector<std::string>& cells) {
+    f << "<tr>";
+    for (const auto& c : cells) f << '<' << tag << '>' << esc(c) << "</" << tag << '>';
+    f << "</tr>";
+  };
+  auto num = [](float v, int dec) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.*f", dec, v);
+    return std::string(b);
+  };
+  f << "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>WheaSentinel</title><style>"
+       "body{background:#121417;color:#E6EDF3;font-family:'Segoe UI',sans-serif;margin:24px}"
+       "table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #2A2E35;padding:6px 10px;text-align:left;"
+       "vertical-align:top;font-size:13px}th{color:#8B949E}</style></head><body><h1>WheaSentinel</h1><p>"
+    << esc(tr(simulated ? S::SimulatedData : S::DataSource)) << "<br>" << formatTime(std::time(nullptr), "%Y-%m-%d %H:%M:%S")
+    << "</p><h2>" << tr(S::Sensor) << " (24h)</h2><table>";
+  row("th", {tr(S::Device), tr(S::Sensor), tr(S::Current), tr(S::Min), tr(S::Avg), tr(S::Max)});
+  for (const Sensor& s : sensors)
+    if (s.valid() && !s.name.empty())
+      row("td", {s.device, s.name, num(s.cur, s.decimals) + " " + s.unit, num(s.mn, s.decimals), num(s.avg, s.decimals), num(s.mx, s.decimals)});
+  f << "</table><h2>" << esc(tr(S::WheaAudit)) << " (" << rows.size() << ")</h2><table>";
+  row("th", {tr(S::Severity), tr(S::Timestamp), tr(S::EventId), tr(S::Device), tr(S::Location), tr(S::VendorDevice), tr(S::AerDetail), tr(S::Integrity)});
+  for (const WheaEvent* e : rows)
+    row("td", {severityName(e->sev), formatTime(e->epoch, "%Y-%m-%d %H:%M:%S"), std::to_string(e->id), e->device, e->bdf,
+               e->vendorDevice, e->detail, e->hash});
+  f << "</table></body></html>";
   f.close();
   return f ? path : "";
 }

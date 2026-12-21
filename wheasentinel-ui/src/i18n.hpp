@@ -15,6 +15,10 @@ enum class Lang { PT = 0, EN = 1 };
   X(DescOther,     "Registro informativo do WHEA.", "Informational WHEA record.") \
   X(AerDetail,     "Status AER", "AER status") \
   X(NeedAdmin,     "Temperaturas da CPU indisponíveis: feche o app e abra como administrador (requer PawnIO).", "CPU temperatures unavailable: close the app and run it as administrator (needs PawnIO).") \
+  X(ExpReport,     "Relatório HTML",                      "HTML report") \
+  X(TestHook,      "Testar webhook",                      "Test webhook") \
+  X(HookOk,        "Aceito pelo servidor.",               "Accepted by the server.") \
+  X(HookFail,      "Falhou.",                             "Failed.") \
   X(KpiCpuLoad,    "CARGA DA CPU",                        "CPU LOAD") \
   X(NoReading,     "N/D",                                 "N/A") \
   X(Monitoring,    "Monitorando",                         "Monitoring") \
@@ -29,7 +33,7 @@ enum class Lang { PT = 0, EN = 1 };
   X(KpiGpuStor,    "GPUs & ARMAZENAMENTO",                "GPUs & STORAGE") \
   X(KpiRam,        "MEMÓRIA RAM",                         "RAM") \
   X(KpiWhea, "WHEA (24h) & THROTTLING (sessão)", "WHEA (24h) & THROTTLING (session)") \
-  X(PkgAvgMax, "Pacote média / máx (10 min)", "Package avg / max (10 min)") \
+  X(PkgAvgMax, "Pacote média / máx 24h", "Package avg / max 24h") \
   X(GlobalLoad,    "Carga global",                        "Global load") \
   X(GpuMain,       "GPU principal",                       "Primary GPU") \
   X(NvmeHot, "Disco mais quente", "Hottest drive") \
@@ -47,7 +51,7 @@ enum class Lang { PT = 0, EN = 1 };
   X(Min,           "Mín",                                 "Min") \
   X(Avg,           "Média",                               "Avg") \
   X(Max,           "Máx",                                 "Max") \
-  X(Trend24h, "10 min", "10 min") \
+  X(Trend24h, "24h", "24h") \
   X(NoMatches,     "Nenhum sensor corresponde ao filtro.", "No sensors match the filter.") \
   X(Severity,      "Sev.",                                "Sev.") \
   X(Timestamp,     "Data/Hora",                           "Timestamp") \
@@ -115,7 +119,7 @@ enum class Lang { PT = 0, EN = 1 };
   X(SetCpu,        "CPU",                                 "CPU") \
   X(SetGpu,        "GPU",                                 "GPU") \
   X(SetNvme,       "NVMe",                                "NVMe") \
-  X(Detail24h, "Últimos 10 minutos", "Last 10 minutes") \
+  X(Detail24h, "Histórico de 24h", "24h history") \
   X(DetailHint,    "Scroll = zoom · Arrastar = mover · Duplo clique = ajustar", "Scroll = zoom · Drag = pan · Double-click = fit") \
   X(Peaks,         "Picos",                               "Peaks") \
   X(HoursAgo, "minutos atrás", "minutes ago") \

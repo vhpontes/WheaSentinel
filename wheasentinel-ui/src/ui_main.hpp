@@ -46,6 +46,7 @@ class UiMain {
   void drawSensorDetailModal();
   // Exportação da auditoria WHEA (tabela filtrada/ordenada) e do evento selecionado
   void exportTable(bool withDecoding);
+  void exportReport();
   void exportEvent(const WheaEvent& e);
   void setToast(const std::string& path, bool ok);
   bool matches(const std::string& haystackA, const std::string& haystackB = {}) const;

@@ -15,6 +15,9 @@ std::string ExportAuditCsv(const std::vector<const WheaEvent*>& rows, bool withD
 // Grava a decodificação de um único evento. Mesmo retorno.
 std::string ExportEventTxt(const WheaEvent& ev, const Settings& st, bool simulated);
 
+// Relatório HTML: resumo dos sensores (24 h) e os eventos recebidos. Mesmo retorno.
+std::string ExportReportHtml(const std::vector<const WheaEvent*>& rows, const std::vector<Sensor>& sensors, bool simulated);
+
 const char* kindDesc(EventKind k);
 
 }  // namespace ws

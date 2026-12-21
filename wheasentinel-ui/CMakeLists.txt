@@ -70,8 +70,9 @@ add_executable(WheaSentinelUI WIN32
   src/osd_overlay.cpp
   src/ui_main.cpp
   src/export.cpp
+  src/extras.cpp
   resources/app.rc)
-target_link_libraries(WheaSentinelUI PRIVATE imgui_lib shell32 user32 gdi32 ole32 pdh wevtapi bcrypt advapi32)
+target_link_libraries(WheaSentinelUI PRIVATE imgui_lib shell32 user32 gdi32 ole32 pdh wevtapi bcrypt advapi32 winhttp)
 set_target_properties(WheaSentinelUI PROPERTIES OUTPUT_NAME "WheaSentinel")
 if(MSVC)
   target_link_options(WheaSentinelUI PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)

@@ -173,8 +173,13 @@ void stateIcon(ImDrawList* dl, ImVec2 c, float r, Cell s) {
 void sparkBg(ImDrawList* dl, ImVec2 p, ImVec2 sz) {
   dl->AddRectFilled(p, ImVec2(p.x + sz.x, p.y + sz.y), col(kBg, 0.55f), 4.0f);
 }
-void sparkLine(ImDrawList* dl, ImVec2 p, ImVec2 sz, const float* v, int n, const ImVec4& c) {
+void sparkLine(ImDrawList* dl, ImVec2 p, ImVec2 sz, const float* in, int count, const ImVec4& c) {
   sparkBg(dl, p, sz);
+  std::vector<float> kept;  // lacunas (app fechado ou pausado) são puladas
+  for (int i = 0; i < count; ++i)
+    if (!std::isnan(in[i])) kept.push_back(in[i]);
+  const float* v = kept.data();
+  const int n = static_cast<int>(kept.size());
   if (n < 2) return;
   float mn = FLT_MAX, mx = -FLT_MAX;
   for (int i = 0; i < n; ++i) { mn = std::min(mn, v[i]); mx = std::max(mx, v[i]); }
@@ -413,7 +418,7 @@ void UiMain::drawHeader() {
   if (ImGui::Button(on ? tr(S::Pause) : tr(S::Start), ImVec2(92 * uiScale(), 0))) data_.monitoring = !data_.monitoring;
   ImGui::PopStyleColor(2);
   ImGui::SameLine();
-  if (ImGui::Button(tr(S::Export))) exportTable(true);
+  if (ImGui::Button(tr(S::Export))) exportReport();
   ImGui::SameLine();
   if (osdActive) {
     ImGui::PushStyleColor(ImGuiCol_Button, rgb(0x58A6FF, 0.25f));
@@ -498,7 +503,7 @@ void UiMain::drawHeaderCompact() {
   ImGui::SameLine();
   if (ImGui::Button("...", ImVec2(menuW, 0))) ImGui::OpenPopup("##hmenu");
   if (ImGui::BeginPopup("##hmenu")) {
-    if (ImGui::Selectable(tr(S::Export))) exportTable(true);
+    if (ImGui::Selectable(tr(S::Export))) exportReport();
     if (ImGui::Selectable(tr(S::Osd)) && onToggleOsd) onToggleOsd();
     if (ImGui::Selectable(tr(S::Settings))) openSettings_ = true;
     ImGui::EndPopup();
@@ -624,9 +629,10 @@ void UiMain::drawKpiRow(bool compact) {
   });
 
   // 3) Carga da CPU
-  card(2, "##k3", S::KpiCpuLoad, [&](ImVec2 p, ImVec2 sz) {
-    const Sensor& l = SN[data_.iCpuLoad];
-    if (l.valid()) ImGui::TextColored(kText, "%.0f%%", l.cur);
+  const bool power = data_.iCpuPower >= 0 && SN[data_.iCpuPower].valid();
+  card(2, "##k3", power ? S::KpiPower : S::KpiCpuLoad, [&](ImVec2 p, ImVec2 sz) {
+    const Sensor& l = SN[power ? data_.iCpuPower : data_.iCpuLoad];
+    if (l.valid()) ImGui::TextColored(kText, power ? "%.0f W" : "%.0f%%", l.cur);
     else ImGui::TextColored(kDim, "%s", tr(S::NoReading));
     bigEnd();
     dimText(l.valid() ? ellipsize(l.device, cw - 20 * sc).c_str() : "-");
@@ -660,8 +666,9 @@ void UiMain::drawKpiRow(bool compact) {
 void UiMain::drawCoreMatrix(bool compact) {
   const float sc = uiScale();
   struct Row { CoreMetric m; S label; };
-  static const Row rows[] = {{CoreMetric::Temp, S::RowTemp}, {CoreMetric::Throttle, S::RowThrottle}};
-  constexpr int kRows = 2;
+  static const Row rows[] = {{CoreMetric::Temp, S::RowTemp}, {CoreMetric::Clock, S::RowClock},
+                             {CoreMetric::Volt, S::RowVolt}, {CoreMetric::Throttle, S::RowThrottle}};
+  constexpr int kRows = 4;
   const int cores = data_.coreCount();
   if (cores == 0) {  // sem PawnIO/administrador não há leitura por núcleo
     ImGui::TextWrapped("%s", tr(data_.sensorsSimulated() ? S::NoReading : S::NeedAdmin));
@@ -695,6 +702,8 @@ void UiMain::drawCoreMatrix(bool compact) {
       const float x0 = p.x + labelW + c * cellW;
       char val[24] = "";
       if (rows[ri].m == CoreMetric::Temp) std::snprintf(val, sizeof val, "%.0f°", ci.value);
+      else if (rows[ri].m == CoreMetric::Clock) std::snprintf(val, sizeof val, "%.1f", ci.value / 1000.0f);
+      else if (rows[ri].m == CoreMetric::Volt) std::snprintf(val, sizeof val, "%.2f", ci.value);
       else std::snprintf(val, sizeof val, "%d", static_cast<int>(ci.value));
       if (ci.state == Cell::NA) std::snprintf(val, sizeof val, "%s", tr(S::CellNA));
       if (showVal) {
@@ -716,6 +725,8 @@ void UiMain::drawCoreMatrix(bool compact) {
         ImGui::TextColored(cellColor(ci.state), "%s", cellName(ci.state));
         if (ci.state != Cell::NA) {
           if (rows[ri].m == CoreMetric::Temp) monoText(kDim, "%.0f °C", ci.value);
+          else if (rows[ri].m == CoreMetric::Clock) monoText(kDim, "%.0f MHz", ci.value);
+          else if (rows[ri].m == CoreMetric::Volt) monoText(kDim, "%.3f V (VID)", ci.value);
           else monoText(kDim, "%d", static_cast<int>(ci.value));
         }
         ImGui::EndTooltip();
@@ -749,6 +760,8 @@ void UiMain::drawEventCards() {
   ImGui::SameLine();
   ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX() + 8, ImGui::GetWindowWidth() - 150 * sc));
   if (ImGui::SmallButton("CSV")) exportTable(false);
+  ImGui::SameLine();
+  if (ImGui::SmallButton("HTML")) exportReport();
   if (ImGui::GetTime() < toastUntil_) {
     ImGui::TextColored(toastOk_ ? kGreen : kRed, "%s", tr(toastOk_ ? S::ExpSaved : S::ExpFailed));
     ImGui::PushFont(g_fontMono);
@@ -854,7 +867,7 @@ void UiMain::drawSensorTable(Group g, bool compact) {
 
   static float xs[kHistN];
   static bool xsInit = false;
-  if (!xsInit) { for (int i = 0; i < kHistN; ++i) xs[i] = (i - (kHistN - 1)) / 60.0f; xsInit = true; }
+  if (!xsInit) { for (int i = 0; i < kHistN; ++i) xs[i] = (i - (kHistN - 1)) * (kBucketSec / 60.0f); xsInit = true; }
 
   std::string lastDev;
   const float rowH = 30.0f;
@@ -903,7 +916,7 @@ void UiMain::drawSensorTable(Group g, bool compact) {
     if (ImPlot::BeginPlot("##sp", ImVec2(-1, rowH - 6),
                           ImPlotFlags_CanvasOnly | ImPlotFlags_NoInputs | ImPlotFlags_NoFrame)) {
       ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoDecorations, ImPlotAxisFlags_NoDecorations);
-      ImPlot::SetupAxesLimits(-kHistN / 60.0, 0, s.mn - pad, s.mx + pad, ImPlotCond_Always);
+      ImPlot::SetupAxesLimits(-std::max(10.0, s.hist.size() * (kBucketSec / 60.0)), 0, s.mn - pad, s.mx + pad, ImPlotCond_Always);
       ImPlot::SetNextFillStyle(vc, 0.18f);
       ImPlot::PlotShaded("##f", xs + kHistN - s.hist.size(), s.hist.data(), static_cast<int>(s.hist.size()), s.mn - pad);
       ImPlot::SetNextLineStyle(vc, 1.3f);
@@ -933,6 +946,8 @@ void UiMain::drawEvents(float w, float h) {
   if (ImGui::SmallButton(tr(S::ExpList))) exportTable(false);
   ImGui::SameLine();
   if (ImGui::SmallButton(tr(S::ExpListDecoded))) exportTable(true);
+  ImGui::SameLine();
+  if (ImGui::SmallButton(tr(S::ExpReport))) exportReport();
   if (ImGui::GetTime() < toastUntil_) {
     ImGui::TextColored(toastOk_ ? kGreen : kRed, "%s", tr(toastOk_ ? S::ExpSaved : S::ExpFailed));
     ImGui::SameLine();
@@ -1093,6 +1108,13 @@ void UiMain::exportTable(bool withDecoding) {
   setToast(path, !path.empty());
 }
 
+void UiMain::exportReport() {
+  std::vector<const WheaEvent*> out;
+  for (const auto& e : data_.events) out.push_back(&e);
+  const std::string path = ExportReportHtml(out, data_.sensors, data_.sensorsSimulated() || data_.eventsSimulated());
+  setToast(path, !path.empty());
+}
+
 void UiMain::exportEvent(const WheaEvent& e) {
   const std::string path = ExportEventTxt(e, data_.settings, data_.eventsSimulated());
   setToast(path, !path.empty());
@@ -1192,12 +1214,15 @@ void UiMain::drawSettingsModal() {
   ImGui::TextColored(kCyan, "%s", tr(S::SetAlerts));
   ImGui::Checkbox(tr(S::SetBeep), &s.beep);
   ImGui::Checkbox(tr(S::SetBalloon), &s.trayBalloon);
-  ImGui::BeginDisabled();  // ainda não implementado
   ImGui::Checkbox(tr(S::SetWebhook), &s.webhook);
-  ImGui::EndDisabled();
   ImGui::BeginDisabled(!s.webhook);
   ImGui::SetNextItemWidth(-1);
   ImGui::InputTextWithHint("##url", tr(S::SetUrl), s.webhookUrl, sizeof s.webhookUrl);
+  if (ImGui::Button(tr(S::TestHook))) data_.testWebhook();
+  if (data_.webhookTest != 0) {
+    ImGui::SameLine();
+    ImGui::TextColored(data_.webhookTest > 0 ? kGreen : kRed, "%s", tr(data_.webhookTest > 0 ? S::HookOk : S::HookFail));
+  }
   ImGui::EndDisabled();
   ImGui::BeginDisabled();
   ImGui::Checkbox(tr(S::SetSyslog), &s.syslog);
@@ -1245,12 +1270,13 @@ void UiMain::drawSettingsModal() {
     }
     ImGui::EndCombo();
   }
-  ImGui::BeginDisabled();
   ImGui::Checkbox(tr(S::SetCsv), &s.csvRecording);
-  ImGui::EndDisabled();
   ImGui::Checkbox(tr(S::SetToTray), &s.minimizeToTray);
   ImGui::Spacing();
-  if (ImGui::Button(tr(S::Close), ImVec2(110, 0)) || !open) ImGui::CloseCurrentPopup();
+  if (ImGui::Button(tr(S::Close), ImVec2(110, 0)) || !open) {
+    data_.saveSettings();
+    ImGui::CloseCurrentPopup();
+  }
   ImGui::EndPopup();
 }
 
@@ -1282,12 +1308,13 @@ void UiMain::drawSensorDetailModal() {
            tr(S::Max), s.decimals, s.mx);
 
   static float xs[kHistN];
-  for (int i = 0; i < n; ++i) xs[i] = (i - (n - 1)) / 60.0f;
+  for (int i = 0; i < n; ++i) xs[i] = (i - (n - 1)) * (kBucketSec / 60.0f);
   const float pad = std::max(1.0f, (s.mx - s.mn) * 0.2f);
 
   // Picos locais: os 3 maiores separados por >= 12 amostras (1h)
   std::vector<int> idx(n);
   std::iota(idx.begin(), idx.end(), 0);
+  idx.erase(std::remove_if(idx.begin(), idx.end(), [&](int i) { return std::isnan(s.hist[i]); }), idx.end());
   std::sort(idx.begin(), idx.end(), [&](int a, int b) { return s.hist[a] > s.hist[b]; });
   std::vector<int> peaks;
   for (int i : idx) {
@@ -1299,9 +1326,9 @@ void UiMain::drawSensorDetailModal() {
 
   if (ImPlot::BeginPlot("##big", ImVec2(-1, -1), ImPlotFlags_Crosshairs | ImPlotFlags_NoLegend)) {
     ImPlot::SetupAxes(tr(S::HoursAgo), s.unit);
-    ImPlot::SetupAxisLimits(ImAxis_X1, -kHistN / 60.0, 0, ImPlotCond_Once);
+    ImPlot::SetupAxisLimits(ImAxis_X1, -std::max(10.0, n * (kBucketSec / 60.0)), 0, ImPlotCond_Once);
     ImPlot::SetupAxisLimits(ImAxis_Y1, s.mn - pad, s.mx + pad, ImPlotCond_Once);
-    ImPlot::SetupAxisLimitsConstraints(ImAxis_X1, -kHistN / 60.0, 0);
+    ImPlot::SetupAxisLimitsConstraints(ImAxis_X1, -std::max(10.0, n * (kBucketSec / 60.0)), 0);
     ImPlot::SetupAxisFormat(ImAxis_X1, "%g min");
     const ImVec4 lc = kCyan;
     ImPlot::SetNextFillStyle(lc, 0.15f);
@@ -1321,7 +1348,7 @@ void UiMain::drawSensorDetailModal() {
     }
     if (ImPlot::IsPlotHovered()) {  // inspeção por cursor
       ImPlotPoint m = ImPlot::GetPlotMousePos();
-      int k = std::clamp(static_cast<int>(std::lround(m.x * 60.0 + n - 1)), 0, n - 1);
+      int k = std::clamp(static_cast<int>(std::lround(m.x * 60.0 / kBucketSec + n - 1)), 0, n - 1);
       ImGui::BeginTooltip();
       monoText(kText, "%.1f min  →  %.*f %s", xs[k], s.decimals, s.hist[k], s.unit);
       ImGui::EndTooltip();

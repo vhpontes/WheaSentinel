@@ -66,6 +66,7 @@ struct Core {
   int sensor;
   bool throttling = false;
   int episodes = 0;
+  float mhz = 0, vid = 0;  // 0 = sem leitura
 };
 
 struct Gpu {
@@ -104,6 +105,10 @@ struct HardwareState {
   std::vector<Core> cores;
   bool throttling = false;
   int throttleEpisodes = -1;
+  double energyUnit = 0;  // J por unidade do contador RAPL
+  uint32_t lastEnergy = 0;
+  ULONGLONG lastEnergyMs = 0;
+  int (*nvmlPower)(void*, unsigned*) = nullptr;
   // GPU
   std::vector<Gpu> gpus;
   PDH_HQUERY query = nullptr;
@@ -201,6 +206,7 @@ struct HardwareState {
         nvmlShutdown = proc<int (*)()>(dll, "nvmlShutdown");
         if (init && handle && init() == 0 && handle(0, &nvmlDevice) == 0)
           nvmlTemp = proc<int (*)(void*, int, unsigned*)>(dll, "nvmlDeviceGetTemperature");
+        if (nvmlDevice) nvmlPower = proc<int (*)(void*, unsigned*)>(dll, "nvmlDeviceGetPowerUsage");
       }
     }
   }
@@ -266,6 +272,15 @@ Telemetry::Telemetry(bool simulate) : hw_(new HardwareState), simSensors_(simula
         p += info->Size;
       }
     }
+    ULONG64 v = 0;  // potência (RAPL), clock e VID (IA32_PERF_STATUS): só o que o módulo deixa ler
+    if (hw_->readMsr(0x606, v)) {
+      hw_->energyUnit = 1.0 / static_cast<double>(1ULL << ((v >> 8) & 0x1F));
+      if (hw_->readMsr(0x611, v)) iCpuPower = addSensor("Package power", cpu, Group::Cpu, "W", false, 0);
+    }
+    if (hw_->readMsr(0x198, v)) {
+      if ((v >> 8) & 0xFF) iCpuClock = addSensor("Avg clock", cpu, Group::Cpu, "MHz", false, 0);
+      if ((v >> 32) & 0xFFFF) iCpuVid = addSensor("VID", cpu, Group::Cpu, "V", false, 3);
+    }
   }
 
   // GPUs (DXGI), carga e memória pelos contadores do Windows
@@ -296,6 +311,7 @@ Telemetry::Telemetry(bool simulate) : hw_(new HardwareState), simSensors_(simula
     if ((g.vendor == 0x1002 && hw_->adlTemp) || (g.vendor == 0x10DE && hw_->nvmlTemp))
       g.iTemp = addSensor("Temperature", g.name, Group::Gpu, "°C", true, 0);
     g.iLoad = addSensor("Load", g.name, Group::Gpu, "%", false, 0);
+    if (g.vendor == 0x10DE && hw_->nvmlPower) iGpuPower = addSensor("Power", g.name, Group::Gpu, "W", false, 0);
     if (g.hasVram) g.iVram = addSensor("VRAM", g.name, Group::Gpu, "GB", false, 2);
   }
   if (PdhOpenQueryW(nullptr, 0, &hw_->query) == ERROR_SUCCESS) {
@@ -318,6 +334,8 @@ Telemetry::Telemetry(bool simulate) : hw_(new HardwareState), simSensors_(simula
   iGpuLoad = !hw_->gpus.empty() ? hw_->gpus[0].iLoad : addSensor("", "", Group::Gpu, "%", false, 0);
 
   if (!readEvents(true)) startSimulatedEvents();
+  loadSettings();
+  loadHistory();
   tick();
 }
 
@@ -329,6 +347,7 @@ void Telemetry::startSimulatedEvents() {
 }
 
 Telemetry::~Telemetry() {
+  saveHistory();
   if (hw_->pawn) hw_->close(hw_->pawn);
   if (hw_->adlDestroy) hw_->adlDestroy();
   if (hw_->nvmlShutdown) hw_->nvmlShutdown();
@@ -349,14 +368,36 @@ int Telemetry::addSensor(const std::string& name, const std::string& device, Gro
 
 void Telemetry::push(int i, double v) {
   Sensor& s = sensors[i];
-  if (s.hist.size() >= kHistN) s.hist.erase(s.hist.begin());
-  s.cur = static_cast<float>(v);
-  s.hist.push_back(s.cur);
-  s.mn = *std::min_element(s.hist.begin(), s.hist.end());
-  s.mx = *std::max_element(s.hist.begin(), s.hist.end());
+  const float x = static_cast<float>(v);
+  const int64_t now = static_cast<int64_t>(std::time(nullptr)) / kBucketSec;
+  s.cur = x;
+  s.live = true;
+  if (s.hist.empty() || now > s.bucket) {
+    const int64_t gap = s.hist.empty() ? 0 : std::min<int64_t>(now - s.bucket - 1, kHistN);
+    for (auto* h : {&s.hist, &s.lo, &s.hi}) {
+      h->insert(h->end(), static_cast<size_t>(gap), NAN);
+      h->push_back(x);
+      if (h->size() > kHistN) h->erase(h->begin(), h->end() - kHistN);
+    }
+    s.bucket = now;
+    s.samples = 1;
+  } else {  // mesmo bucket (ou relógio atrasado): acumula
+    ++s.samples;
+    s.hist.back() += (x - s.hist.back()) / s.samples;
+    s.lo.back() = std::min(s.lo.back(), x);
+    s.hi.back() = std::max(s.hi.back(), x);
+  }
   double sum = 0;
-  for (float x : s.hist) sum += x;
-  s.avg = static_cast<float>(sum / s.hist.size());
+  size_t n = 0;
+  s.mn = s.mx = x;
+  for (size_t k = 0; k < s.hist.size(); ++k) {
+    if (std::isnan(s.hist[k])) continue;
+    sum += s.hist[k];
+    ++n;
+    s.mn = std::min(s.mn, s.lo[k]);
+    s.mx = std::max(s.mx, s.hi[k]);
+  }
+  s.avg = n ? static_cast<float>(sum / n) : x;
 }
 
 void Telemetry::pollDrives() {
@@ -415,10 +456,19 @@ void Telemetry::tick() {
   if (hw_->pawn) {
     double hottest = 0;
     bool throttle = false;
+    double mhz = 0, vid = 0;
+    int nMhz = 0, nVid = 0;
     for (Core& c : hw_->cores) {
       const DWORD_PTR prev = SetThreadAffinityMask(GetCurrentThread(), c.mask);
       if (!prev) continue;
       ULONG64 v = 0;
+      c.mhz = c.vid = 0;
+      if (hw_->readMsr(0x198, v)) {
+        c.mhz = static_cast<float>(((v >> 8) & 0xFF) * 100);  // razão x BCLK de 100 MHz
+        c.vid = static_cast<float>(((v >> 32) & 0xFFFF) / 8192.0);
+        if (c.mhz > 0) { mhz += c.mhz; ++nMhz; }
+        if (c.vid > 0) { vid += c.vid; ++nVid; }
+      }
       if (hw_->readMsr(0x19C, v)) {
         throttle = throttle || (v & 0x5);
         const bool hot = (v & 0x5) != 0;
@@ -440,6 +490,17 @@ void Telemetry::tick() {
       if (t > 0 && t < 130) pkg = t;
     }
     if (pkg > 0) push(iCpuPkgTemp, pkg);
+    if (iCpuClock >= 0 && nMhz) push(iCpuClock, mhz / nMhz);
+    if (iCpuVid >= 0 && nVid) push(iCpuVid, vid / nVid);
+    ULONG64 e = 0;
+    if (iCpuPower >= 0 && hw_->readMsr(0x611, e)) {
+      const uint32_t now = static_cast<uint32_t>(e);  // contador de 32 bits que dá a volta
+      const ULONGLONG ms = GetTickCount64();
+      if (hw_->lastEnergyMs && ms > hw_->lastEnergyMs)
+        push(iCpuPower, static_cast<uint32_t>(now - hw_->lastEnergy) * hw_->energyUnit * 1000.0 / (ms - hw_->lastEnergyMs));
+      hw_->lastEnergy = now;
+      hw_->lastEnergyMs = ms;
+    }
     if (throttle && !hw_->throttling) ++hw_->throttleEpisodes;
     hw_->throttling = throttle;
   }
@@ -466,6 +527,9 @@ void Telemetry::tick() {
       if (hw_->nvmlTemp(hw_->nvmlDevice, 0, &t) == 0 && t > 0) push(g.iTemp, t);
     }
   }
+
+  unsigned mw = 0;
+  if (iGpuPower >= 0 && hw_->nvmlPower(hw_->nvmlDevice, &mw) == 0) push(iGpuPower, mw / 1000.0);
 
   if (tickCount_ % 5 == 0) pollDrives();  // consulta a cada 5 s, amostra a cada tick como os demais
   for (const auto& d : hw_->driveTemp) push(hw_->drives[d.first], d.second);
@@ -494,6 +558,8 @@ void Telemetry::tick() {
     selfRamMB = static_cast<float>(pmc.WorkingSetSize / (1024.0 * 1024.0));
 
   if (tickCount_ % 5 == 0 && !simEvents_) readEvents(false);
+  writeCsv();
+  if (tickCount_ % 60 == 0) saveHistory();
 }
 
 // ---- Log do Windows --------------------------------------------------------
@@ -661,7 +727,10 @@ bool Telemetry::readEvents(bool initial) {
   if (fresh.empty()) return true;
   hw_->lastRecord = fresh.front().uid;
   events.insert(events.begin(), fresh.begin(), fresh.end());
-  if (!initial) newEventFlag_ = true;
+  if (!initial) {
+    newEventFlag_ = true;
+    dispatchWebhook(fresh.size(), false);
+  }
   return true;
 }
 
@@ -732,7 +801,10 @@ CoreCellInfo Telemetry::coreCell(int i, CoreMetric m) const {
   const Core& core = hw_->cores[i];
   const Sensor& s = sensors[core.sensor];
   if (!s.valid()) return r;
-  if (m == CoreMetric::Temp) {
+  if (m == CoreMetric::Clock || m == CoreMetric::Volt) {
+    r.value = m == CoreMetric::Clock ? core.mhz : core.vid;
+    r.state = r.value > 0 ? Cell::Ok : Cell::NA;
+  } else if (m == CoreMetric::Temp) {
     r.value = s.cur;
     r.state = s.cur >= settings.cpuCrit ? Cell::Fail : s.cur >= settings.cpuWarn ? Cell::Warn : Cell::Ok;
   } else {
@@ -757,6 +829,7 @@ float Telemetry::nextUpdateInSec() const {
 }
 
 void Telemetry::update(double dt) {
+  pollWebhook();
   if (!monitoring) return;
   acc_ += dt;
   const double step = std::max(500, settings.pollingMs) / 1000.0;
