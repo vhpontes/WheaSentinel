@@ -17,7 +17,7 @@
 #include "imgui_impl_win32.h"
 #include "implot.h"
 #include "osd_overlay.hpp"
-#include "telemetry_mock.hpp"
+#include "telemetry.hpp"
 #include "ui_main.hpp"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
@@ -29,7 +29,7 @@ constexpr UINT kTrayId = 1;
 enum : UINT { ID_TRAY_SHOW = 1001, ID_TRAY_TOGGLE, ID_TRAY_OSD, ID_TRAY_EXIT };
 constexpr int IDI_APPICON = 101;
 
-ws::TelemetryMock* g_data = nullptr;
+ws::Telemetry* g_data = nullptr;
 ws::Dx11Backend g_dx;
 ws::OsdOverlay g_osd;
 ws::UiMain* g_ui = nullptr;
@@ -76,7 +76,7 @@ void showBalloon(const std::wstring& title, const std::wstring& text) {
 void showMainWindow(HWND hwnd) {
   g_hidden = false;
   ShowWindow(hwnd, SW_SHOW);
-  ShowWindow(hwnd, SW_RESTORE);
+  if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);  // SW_RESTORE numa janela maximizada a reduziria
   SetForegroundWindow(hwnd);
 }
 
@@ -167,7 +167,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
                 MB_ICONERROR);
     return 1;
   }
-  ShowWindow(hwnd, SW_SHOWMAXIMIZED);  // inicia maximizado
+  ShowWindow(hwnd, SW_MAXIMIZE);  // inicia maximizado
+  ShowWindow(hwnd, SW_SHOW);      // o Windows pode trocar o 1º ShowWindow pelo que o lançador pediu
   UpdateWindow(hwnd);
 
   // Idioma inicial conforme o Windows
@@ -182,7 +183,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
     default:              ws::g_lang = ws::Lang::EN; break;
   }
 
-  ws::TelemetryMock data;
+  // "--simulado" abre o protótipo só com dados fictícios, sempre marcados.
+  ws::Telemetry data(wcsstr(GetCommandLineW(), L"--simulado") != nullptr);
   g_data = &data;
   ws::UiMain ui(data);
   g_ui = &ui;
@@ -217,8 +219,11 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
 
     data.update(io.DeltaTime > 0 ? io.DeltaTime : 1.0f / 60.0f);
     if (data.takeNewEventFlag()) {  // alertas do canal "bandeja" e bipe
+      std::string dev;  // o mais novo que não é filtrado
+      for (const auto& e : data.events)
+        if (!e.ignored) { dev = e.device; break; }
       if (data.settings.trayBalloon)
-        showBalloon(L"WheaSentinel", widen(ws::tr(ws::S::TrayNewEvent)) + L": " + widen(data.events.front().device.c_str()));
+        showBalloon(L"WheaSentinel", widen(ws::tr(ws::S::TrayNewEvent)) + L": " + widen(dev.c_str()));
       if (data.settings.beep) MessageBeep(MB_ICONWARNING);
     }
 

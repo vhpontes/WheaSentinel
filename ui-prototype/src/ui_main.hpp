@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "telemetry_mock.hpp"
+#include "telemetry.hpp"
 
 struct ImFont;
 
@@ -17,7 +17,7 @@ void SetupThemeAndFonts();
 
 class UiMain {
  public:
-  explicit UiMain(TelemetryMock& data) : data_(data) {}
+  explicit UiMain(Telemetry& data) : data_(data) {}
 
   // Callbacks fornecidos por main.cpp
   std::function<void()> onToggleOsd;
@@ -45,26 +45,21 @@ class UiMain {
   void drawEventDetails(float h);
   void drawFooter(bool compact);
   void drawModals(float dt);
-  void drawExportModal(float dt);
   void drawSettingsModal();
   void drawSensorDetailModal();
   // Exportação da auditoria WHEA (tabela filtrada/ordenada) e do evento selecionado
-  void exportTable(bool html);
+  void exportTable(bool withDecoding);
+  void exportReport();
   void exportEvent(const WheaEvent& e);
   void setToast(const std::string& path, bool ok);
   bool matches(const std::string& haystackA, const std::string& haystackB = {}) const;
 
-  TelemetryMock& data_;
+  Telemetry& data_;
   char filter_[96] = "";
   uint64_t selectedEvent_ = 0;
   int detailSensor_ = -1;
   int healthOverride_ = -1;  // -1 = automático; 0..2 = força Saudável/Atenção/Crítico (apenas demonstração)
-  bool openDetail_ = false, openExport_ = false, openSettings_ = false;
-  // Estado da simulação de exportação
-  bool exportRunning_ = false, exportDone_ = false;
-  float exportProgress_ = 0;
-  bool expHtml_ = true, expZip_ = true, expCsv_ = true;
-  std::string exportStamp_, exportSeal_;
+  bool openDetail_ = false, openSettings_ = false;
   std::vector<int> visibleRows_;  // linhas da tabela WHEA (filtradas e ordenadas), índices em data_.events
   std::string toast_;
   double toastUntil_ = 0;

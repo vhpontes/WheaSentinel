@@ -33,11 +33,11 @@ inline const char* langLabel(Lang l) {
   X(KpiCpu, "SAÚDE GERAL & CPU", "OVERALL HEALTH & CPU", "SALUD GENERAL Y CPU", "SANTÉ GLOBALE ET CPU", "GESAMTZUSTAND & CPU", "整体健康与 CPU", "全体の状態と CPU", "ОБЩЕЕ СОСТОЯНИЕ И CPU") \
   X(KpiGpuStor, "GPUs & ARMAZENAMENTO", "GPUs & STORAGE", "GPU Y ALMACENAMIENTO", "GPU ET STOCKAGE", "GPUs & SPEICHER", "GPU 与存储", "GPU とストレージ", "GPU И НАКОПИТЕЛИ") \
   X(KpiRam, "MEMÓRIA RAM", "RAM", "MEMORIA RAM", "MÉMOIRE RAM", "ARBEITSSPEICHER", "内存", "メモリ", "ОЗУ") \
-  X(KpiWhea, "EVENTOS WHEA & THROTTLING (24h)", "WHEA EVENTS & THROTTLING (24h)", "EVENTOS WHEA Y THROTTLING (24h)", "ÉVÉNEMENTS WHEA ET THROTTLING (24h)", "WHEA-EREIGNISSE & THROTTLING (24h)", "WHEA 事件与降频 (24小时)", "WHEA イベントとスロットリング (24時間)", "СОБЫТИЯ WHEA И ТРОТТЛИНГ (24 ч)") \
+  X(KpiWhea, "WHEA (24h) & THROTTLING (sessão)", "WHEA (24h) & THROTTLING (session)", "WHEA (24h) Y THROTTLING (sesión)", "WHEA (24h) ET THROTTLING (session)", "WHEA (24h) & THROTTLING (Sitzung)", "WHEA (24小时) 与降频 (本次运行)", "WHEA (24時間) とスロットリング (起動後)", "WHEA (24 ч) И ТРОТТЛИНГ (сеанс)") \
   X(PkgAvgMax, "Pacote média / máx 24h", "Package avg / max 24h", "Paquete prom. / máx. 24h", "Package moy. / max 24h", "Package Ø / Max 24h", "封装 平均 / 最高 24小时", "パッケージ 平均 / 最大 24時間", "Пакет сред. / макс. 24 ч") \
   X(GlobalLoad, "Carga global", "Global load", "Carga global", "Charge globale", "Gesamtlast", "总负载", "全体の負荷", "Общая нагрузка") \
   X(GpuMain, "GPU principal", "Primary GPU", "GPU principal", "GPU principal", "Haupt-GPU", "主 GPU", "メイン GPU", "Основной GPU") \
-  X(NvmeHot, "NVMe mais quente", "Hottest NVMe", "NVMe más caliente", "NVMe le plus chaud", "Heißeste NVMe", "最热 NVMe", "最も高温の NVMe", "Самый горячий NVMe") \
+  X(NvmeHot, "Disco mais quente", "Hottest drive", "Disco más caliente", "Disque le plus chaud", "Heißestes Laufwerk", "最热磁盘", "最も高温のドライブ", "Самый горячий диск") \
   X(RamUsed, "Em uso / Total", "Used / Total", "En uso / Total", "Utilisée / Totale", "Belegt / Gesamt", "已用 / 总计", "使用中 / 合計", "Занято / Всего") \
   X(PcieWhea, "Erros PCIe WHEA (ID 17)", "PCIe WHEA errors (ID 17)", "Errores PCIe WHEA (ID 17)", "Erreurs PCIe WHEA (ID 17)", "PCIe-WHEA-Fehler (ID 17)", "PCIe WHEA 错误 (ID 17)", "PCIe WHEA エラー (ID 17)", "Ошибки PCIe WHEA (ID 17)") \
   X(ThrottleEv, "Thermal throttling", "Thermal throttling", "Thermal throttling", "Thermal throttling", "Thermal Throttling", "温度降频", "サーマルスロットリング", "Термальный троттлинг") \
@@ -45,7 +45,7 @@ inline const char* langLabel(Lang l) {
   X(WheaAudit, "Auditoria WHEA", "WHEA Audit", "Auditoría WHEA", "Audit WHEA", "WHEA-Audit", "WHEA 审计", "WHEA 監査", "Аудит WHEA") \
   X(SecCpu, "CPU (por núcleo)", "CPU (per core)", "CPU (por núcleo)", "CPU (par cœur)", "CPU (pro Kern)", "CPU（按核心）", "CPU (コア別)", "CPU (по ядрам)") \
   X(SecGpu, "GPUs (NVIDIA / AMD)", "GPUs (NVIDIA / AMD)", "GPU (NVIDIA / AMD)", "GPU (NVIDIA / AMD)", "GPUs (NVIDIA / AMD)", "GPU (NVIDIA / AMD)", "GPU (NVIDIA / AMD)", "GPU (NVIDIA / AMD)") \
-  X(SecNvme, "SSDs NVMe", "NVMe SSDs", "SSD NVMe", "SSD NVMe", "NVMe-SSDs", "NVMe 固态硬盘", "NVMe SSD", "NVMe SSD") \
+  X(SecNvme, "Discos", "Drives", "Discos", "Disques", "Laufwerke", "磁盘", "ドライブ", "Диски") \
   X(SecRam, "Memória RAM", "RAM", "Memoria RAM", "Mémoire RAM", "Arbeitsspeicher", "内存", "メモリ", "ОЗУ") \
   X(Sensor, "Sensor", "Sensor", "Sensor", "Capteur", "Sensor", "传感器", "センサー", "Датчик") \
   X(Current, "Atual", "Current", "Actual", "Actuel", "Aktuell", "当前", "現在", "Текущее") \
@@ -123,7 +123,7 @@ inline const char* langLabel(Lang l) {
   X(Detail24h, "Histórico de 24h", "24h history", "Historial de 24h", "Historique 24h", "24-h-Verlauf", "24小时历史", "24時間の履歴", "История за 24 ч") \
   X(DetailHint, "Scroll = zoom · Arrastar = mover · Duplo clique = ajustar", "Scroll = zoom · Drag = pan · Double-click = fit", "Rueda = zoom · Arrastrar = mover · Doble clic = ajustar", "Molette = zoom · Glisser = déplacer · Double-clic = ajuster", "Mausrad = Zoom · Ziehen = Verschieben · Doppelklick = Anpassen", "滚轮 = 缩放 · 拖动 = 平移 · 双击 = 适应", "ホイール = ズーム · ドラッグ = 移動 · ダブルクリック = 全体表示", "Колесо = масштаб · Перетаскивание = сдвиг · Двойной щелчок = по размеру") \
   X(Peaks, "Picos", "Peaks", "Picos", "Pics", "Spitzen", "峰值", "ピーク", "Пики") \
-  X(HoursAgo, "horas atrás", "hours ago", "horas atrás", "heures", "Stunden her", "小时前", "時間前", "ч назад") \
+  X(HoursAgo, "minutos atrás", "minutes ago", "minutos atrás", "minutes", "Minuten her", "分钟前", "分前", "мин назад") \
   X(ThresholdWarn, "Atenção", "Warning", "Aviso", "Alerte", "Warnung", "警告", "警告", "Предупреждение") \
   X(ThresholdCrit, "Crítico", "Critical", "Crítico", "Critique", "Kritisch", "严重", "重大", "Критический") \
   X(TrayShow, "Abrir WheaSentinel", "Open WheaSentinel", "Abrir WheaSentinel", "Ouvrir WheaSentinel", "WheaSentinel öffnen", "打开 WheaSentinel", "WheaSentinel を開く", "Открыть WheaSentinel") \
@@ -171,6 +171,21 @@ inline const char* langLabel(Lang l) {
   X(ActCorrected, "Sem ação imediata: monitore", "No action yet: keep monitoring", "Sin acción inmediata: siga monitorizando", "Aucune action immédiate : continuez la surveillance", "Keine Maßnahme nötig: weiter beobachten", "暂无需处理：继续监控", "すぐの対応は不要: 監視を継続", "Действий не требуется: продолжайте наблюдение") \
   X(Updated, "Atualizado", "Updated", "Actualizado", "Mis à jour", "Aktualisiert", "更新于", "更新", "Обновлено") \
   X(NextIn, "próxima em", "next in", "próxima en", "prochaine dans", "nächste in", "下次在", "次回まで", "следующее через") \
+  X(ExpList, "Exportar lista", "Export list", "Exportar lista", "Exporter la liste", "Liste exportieren", "导出列表", "一覧を出力", "Экспорт списка") \
+  X(ExpListDecoded, "Lista + decodificação", "List + decoding", "Lista + decodificación", "Liste + décodage", "Liste + Dekodierung", "列表 + 解码", "一覧 + デコード", "Список + расшифровка") \
+  X(SimulatedData, "DADOS SIMULADOS: não representam este computador.", "SIMULATED DATA: this is not from this computer.", "DATOS SIMULADOS: no representan este equipo.", "DONNÉES SIMULÉES : elles ne viennent pas de cet ordinateur.", "SIMULIERTE DATEN: stammen nicht von diesem Computer.", "模拟数据：并非来自本机。", "シミュレーションデータ: このコンピューターの値ではありません。", "СИМУЛИРОВАННЫЕ ДАННЫЕ: не с этого компьютера.") \
+  X(DataSource, "Fonte: log System do Windows (Microsoft-Windows-WHEA-Logger) deste computador.", "Source: this computer's Windows System log (Microsoft-Windows-WHEA-Logger).", "Fuente: registro System de Windows (Microsoft-Windows-WHEA-Logger) de este equipo.", "Source : journal System de Windows (Microsoft-Windows-WHEA-Logger) de cet ordinateur.", "Quelle: Windows-Systemprotokoll (Microsoft-Windows-WHEA-Logger) dieses Computers.", "来源：本机 Windows System 日志 (Microsoft-Windows-WHEA-Logger)。", "出典: このコンピューターの Windows System ログ (Microsoft-Windows-WHEA-Logger)。", "Источник: системный журнал Windows (Microsoft-Windows-WHEA-Logger) этого компьютера.") \
+  X(DescOther, "Registro informativo do WHEA.", "Informational WHEA record.", "Registro informativo de WHEA.", "Enregistrement WHEA informatif.", "Informativer WHEA-Eintrag.", "WHEA 信息记录。", "WHEA の情報レコードです。", "Информационная запись WHEA.") \
+  X(AerDetail, "Status AER", "AER status", "Estado AER", "État AER", "AER-Status", "AER 状态", "AER ステータス", "Статус AER") \
+  X(NeedAdmin, "Temperaturas da CPU indisponíveis: feche o app e abra como administrador (requer PawnIO).", "CPU temperatures unavailable: close the app and run it as administrator (needs PawnIO).", "Temperaturas de CPU no disponibles: cierre la app y ábrala como administrador (requiere PawnIO).", "Températures CPU indisponibles : fermez l'application et lancez-la en administrateur (PawnIO requis).", "CPU-Temperaturen nicht verfügbar: App schließen und als Administrator starten (PawnIO nötig).", "无法读取 CPU 温度：请退出应用并以管理员身份运行（需要 PawnIO）。", "CPU 温度を取得できません: アプリを終了し、管理者として実行してください (PawnIO が必要)。", "Температуры CPU недоступны: закройте приложение и запустите от администратора (нужен PawnIO).") \
+  X(ExpReport, "Relatório HTML", "HTML report", "Informe HTML", "Rapport HTML", "HTML-Bericht", "HTML 报告", "HTML レポート", "Отчёт HTML") \
+  X(TestHook, "Testar webhook", "Test webhook", "Probar webhook", "Tester le webhook", "Webhook testen", "测试 Webhook", "Webhook をテスト", "Проверить webhook") \
+  X(HookOk, "Aceito pelo servidor.", "Accepted by the server.", "Aceptado por el servidor.", "Accepté par le serveur.", "Vom Server angenommen.", "服务器已接收。", "サーバーが受け付けました。", "Принято сервером.") \
+  X(HookFail, "Falhou.", "Failed.", "Falló.", "Échec.", "Fehlgeschlagen.", "失败。", "失敗しました。", "Ошибка.") \
+  X(NotSent, "Não enviado", "Not sent", "No enviado", "Non envoyée", "Nicht gesendet", "未发送", "未送信", "Не отправлено") \
+  X(ActIgnored, "Dispositivo filtrado: não conta nos alertas", "Filtered device: not counted in alerts", "Dispositivo filtrado: no cuenta en las alertas", "Périphérique filtré : hors alertes", "Gefiltertes Gerät: zählt nicht für Alarme", "已过滤的设备：不计入警报", "除外デバイス: アラートに含めません", "Устройство отфильтровано: не учитывается") \
+  X(KpiCpuLoad, "CARGA DA CPU", "CPU LOAD", "CARGA DE CPU", "CHARGE CPU", "CPU-LAST", "CPU 负载", "CPU 使用率", "ЗАГРУЗКА CPU") \
+  X(NoReading, "N/D", "N/A", "N/D", "N/D", "k. A.", "无", "なし", "Н/Д") \
   X(OsdRightClick, "Clique direito: fechar", "Right-click: close", "Clic derecho: cerrar", "Clic droit : fermer", "Rechtsklick: schließen", "右键：关闭", "右クリック: 閉じる", "Правый щелчок: закрыть")
 
 enum class S {

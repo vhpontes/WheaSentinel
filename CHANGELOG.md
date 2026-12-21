@@ -4,6 +4,7 @@ All notable changes to **WheaSentinel** are documented in this file.
 
 ## [Unreleased]
 ### Added
+- **`ui-prototype/` reads the real machine:** CPU / GPU / NVMe / RAM sensors with 24 h history, package power, clock and VID (Intel, PawnIO + administrator), WHEA events from the Windows System log with the same ignored-device filter as the app, HTML report, CSV recording and webhook. Simulated data only with `--simulado`. Its version badge now follows the app version (2.4.0). Run on Windows 11 (Intel + AMD); not part of the release build.
 - **`ui-prototype/`:** visual-only UI prototype (C++17, Dear ImGui + ImPlot, Win32 + DirectX 11, simulated data) now lives in the repository, with the same 8 languages as the app (ES / FR / DE / ZH / JA / RU, per-language font sets, language combo, OSD font per language). It is a separate CMake project and not part of the release build; see `ui-prototype/README.md`. Not yet run on Windows.
 - **Multi-language UI and installer:** Spanish (`ES`), French (`FR`), German (`DE`), Simplified Chinese (`ZH`), Japanese (`JA`) and Russian (`RU`) join `PT` and `EN` in the panel, the 24h chart window, the Settings modal, the tray menu and balloons, and the setup / uninstaller (`/es /fr /de /zh /ja /ru` flags). First run follows the Windows UI language. See ADR-015 (EN / PT-BR).
 - The panel's language button now shows the current language code and opens a menu with every language in its own name; the choice is saved in `HKCU\Software\WheaSentinel\Language`.

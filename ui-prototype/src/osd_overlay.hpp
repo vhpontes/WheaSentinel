@@ -8,13 +8,13 @@
 #include <windows.h>
 #include <functional>
 
-#include "telemetry_mock.hpp"
+#include "telemetry.hpp"
 
 namespace ws {
 
 class OsdOverlay {
  public:
-  bool create(HINSTANCE inst, const TelemetryMock* data);
+  bool create(HINSTANCE inst, const Telemetry* data);
   void destroy();
   void setVisible(bool v);
   bool visible() const { return visible_; }
@@ -30,7 +30,7 @@ class OsdOverlay {
   HWND hwnd_ = nullptr;
   HFONT fontUi_ = nullptr, fontMono_ = nullptr, fontBold_ = nullptr;
   int fontLang_ = -1;
-  const TelemetryMock* data_ = nullptr;
+  const Telemetry* data_ = nullptr;
   bool visible_ = false;
   std::function<void()> onClose_;
 };

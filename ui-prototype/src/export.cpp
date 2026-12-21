@@ -65,8 +65,8 @@ std::string ExportAuditCsv(const std::vector<const WheaEvent*>& rows, bool withD
   std::string path;
   std::ofstream f = openExport(withDecoding ? "WheaSentinel_WheaAudit_Detail" : "WheaSentinel_WheaAudit", ".csv", path);
   if (!f) return "";
-  // O Excel em português espera ';' como separador.
-  const char sep = g_lang == Lang::PT ? ';' : ',';
+  // Nos idiomas europeus o Excel espera ';' como separador.
+  const char sep = g_lang == Lang::EN || g_lang == Lang::ZH || g_lang == Lang::JA ? ',' : ';';
   auto line = [&](const std::vector<std::string>& cells) {
     for (size_t i = 0; i < cells.size(); ++i) {
       if (i) f << sep;

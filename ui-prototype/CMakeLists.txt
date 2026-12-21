@@ -3,7 +3,15 @@
 #           cmake --build build --config Release
 # Pacote:   cpack --config build/CPackConfig.cmake        (gera o instalador NSIS)
 cmake_minimum_required(VERSION 3.21)
-project(WheaSentinelUI VERSION 2.2.0 LANGUAGES CXX RC)
+# Versão = a do app clássico (User-Agent em ../WheaSentinel.cpp)
+set(WS_APP_VERSION "2.4.0")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../WheaSentinel.cpp")
+  file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../WheaSentinel.cpp" _ua REGEX "WheaSentinel/[0-9]+\\.[0-9]+\\.[0-9]+")
+  if(_ua MATCHES "WheaSentinel/([0-9]+\\.[0-9]+\\.[0-9]+)")
+    set(WS_APP_VERSION "${CMAKE_MATCH_1}")
+  endif()
+endif()
+project(WheaSentinelUI VERSION ${WS_APP_VERSION} LANGUAGES CXX RC)
 
 if(NOT WIN32)
   message(FATAL_ERROR "WheaSentinel UI e um aplicativo nativo Windows (Win32 + DirectX 11).")
@@ -25,6 +33,7 @@ else()
   add_compile_options(-Wall -Wextra -finput-charset=UTF-8 -fexec-charset=UTF-8)
   add_link_options(-static -static-libgcc -static-libstdc++)
 endif()
+add_compile_definitions(WS_VERSION="${PROJECT_VERSION}")
 add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
 # --- Dependencias baixadas automaticamente (sem instalacao manual) ---
@@ -65,11 +74,14 @@ target_link_libraries(imgui_lib PUBLIC d3d11 dxgi d3dcompiler dwmapi)
 add_executable(WheaSentinelUI WIN32
   src/main.cpp
   src/dx11_backend.cpp
-  src/telemetry_mock.cpp
+  src/telemetry.cpp
+  src/simulated.cpp
   src/osd_overlay.cpp
   src/ui_main.cpp
+  src/export.cpp
+  src/extras.cpp
   resources/app.rc)
-target_link_libraries(WheaSentinelUI PRIVATE imgui_lib shell32 user32 gdi32 ole32)
+target_link_libraries(WheaSentinelUI PRIVATE imgui_lib shell32 user32 gdi32 ole32 pdh wevtapi bcrypt advapi32 winhttp)
 set_target_properties(WheaSentinelUI PROPERTIES OUTPUT_NAME "WheaSentinel")
 if(MSVC)
   target_link_options(WheaSentinelUI PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)

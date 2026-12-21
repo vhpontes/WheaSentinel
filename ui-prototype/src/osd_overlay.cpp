@@ -23,7 +23,7 @@ COLORREF tempColor(float v, float warn, float crit) {
 }
 }  // namespace
 
-bool OsdOverlay::create(HINSTANCE inst, const TelemetryMock* data) {
+bool OsdOverlay::create(HINSTANCE inst, const Telemetry* data) {
   data_ = data;
   WNDCLASSEXW wc{};
   wc.cbSize = sizeof wc;
@@ -36,7 +36,7 @@ bool OsdOverlay::create(HINSTANCE inst, const TelemetryMock* data) {
   RECT wa{};
   SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
   hwnd_ = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName,
-                          L"WheaSentinel OSD", WS_POPUP, wa.right - kW - 16, wa.top + 16, kW, kH, nullptr, nullptr,
+                          L"WheaSentinel OSD", WS_POPUP, wa.right - kW - 16, wa.bottom - kH - 64, kW, kH, nullptr, nullptr,
                           inst, this);
   if (!hwnd_) return false;
   SetLayeredWindowAttributes(hwnd_, 0, 215, LWA_ALPHA);  // ~84% opaco: translúcido sobre o desktop/jogo
@@ -146,15 +146,18 @@ void OsdOverlay::paint(HDC dc, int w, int h) {
   const Sensor& pk = s[data_->iCpuPkgTemp];
   float wn, cr;
   data_->thresholdsFor(pk, wn, cr);
-  swprintf(b, 96, L"%2.0f°C  %3.0f%%", pk.cur, s[data_->iCpuLoad].cur);
+  if (pk.valid()) swprintf(b, 96, L"%2.0f°C  %3.0f%%", pk.cur, s[data_->iCpuLoad].cur);
+  else swprintf(b, 96, L"--  %3.0f%%", s[data_->iCpuLoad].cur);
   line(38, L"CPU", b, tempColor(pk.cur, wn, cr));
   const Sensor& g = s[data_->iGpuTemp];
   data_->thresholdsFor(g, wn, cr);
-  swprintf(b, 96, L"%2.0f°C  %3.0f%%", g.cur, s[data_->iGpuTemp + 2].cur);
+  if (g.valid()) swprintf(b, 96, L"%2.0f°C  %3.0f%%", g.cur, s[data_->iGpuLoad].cur);
+  else swprintf(b, 96, L"--  %3.0f%%", s[data_->iGpuLoad].cur);
   line(60, L"GPU", b, tempColor(g.cur, wn, cr));
   float hot = 0;
   for (int i : data_->nvmeTempIdx) hot = hot > s[i].cur ? hot : s[i].cur;
-  data_->thresholdsFor(s[data_->nvmeTempIdx[0]], wn, cr);
+  wn = data_->settings.nvmeWarn;
+  cr = data_->settings.nvmeCrit;
   swprintf(b, 96, L"%2.0f°C", hot);
   line(82, L"NVMe", b, tempColor(hot, wn, cr));
   swprintf(b, 96, L"%.1f / %.0f GB", s[data_->iRamUsed].cur, data_->totalRamGB);
