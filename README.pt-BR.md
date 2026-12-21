@@ -7,7 +7,7 @@
 [![Licença](https://img.shields.io/badge/Licen%C3%A7a-Apache%202.0-blue)](LICENSE)
 [![Compliance](https://img.shields.io/badge/Auditoria-SHA--256%20%2B%20SMBIOS-66bb6a)](#principais-recursos-v240)
 
-Read this documentation in **[English (README.md)](README.md)** | **[Guia de Continuidade para Agentes de IA (AI_HANDOFF.md)](AI_HANDOFF.md)**.
+Read this documentation in **[English (README.md)](README.md)** | Resumos traduzidos: **[Español](docs/i18n/README.es.md)** · **[Français](docs/i18n/README.fr.md)** · **[Deutsch](docs/i18n/README.de.md)** · **[简体中文](docs/i18n/README.zh-CN.md)** · **[日本語](docs/i18n/README.ja.md)** · **[Русский](docs/i18n/README.ru.md)** | **[Guia de Continuidade para Agentes de IA (AI_HANDOFF.md)](AI_HANDOFF.md)**.
 
 ---
 
@@ -205,6 +205,7 @@ Testou em outra máquina? Abra um **[Relato de hardware](https://github.com/vhpo
 
 ## Documentação e Arquitetura
 - **[Guia de Continuidade para Agentes de IA](AI_HANDOFF.md)**
+- **[Protótipo de UI (ImGui, dados simulados)](ui-prototype/README.md)**
 - **[Roadmap (Português)](ROADMAP.pt-BR.md)** | **[Roadmap (English)](ROADMAP.md)**
 - **[Histórico de Versões (CHANGELOG)](CHANGELOG.md)**
 - **[Licença (Apache-2.0)](LICENSE)** | **[Avisos de terceiros](THIRD_PARTY_NOTICES.md)**
