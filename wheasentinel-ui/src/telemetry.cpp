@@ -64,6 +64,8 @@ using PawnClose = HRESULT(STDAPICALLTYPE*)(HANDLE);
 struct Core {
   DWORD_PTR mask;
   int sensor;
+  bool throttling = false;
+  int episodes = 0;
 };
 
 struct Gpu {
@@ -395,6 +397,7 @@ void Telemetry::pollDrives() {
 
 void Telemetry::tick() {
   ++tickCount_;
+  lastUpdateEpoch = static_cast<int64_t>(std::time(nullptr));
   if (simSensors_) {
     tickSimulatedSensors();
     return;
@@ -412,12 +415,15 @@ void Telemetry::tick() {
   if (hw_->pawn) {
     double hottest = 0;
     bool throttle = false;
-    for (const Core& c : hw_->cores) {
+    for (Core& c : hw_->cores) {
       const DWORD_PTR prev = SetThreadAffinityMask(GetCurrentThread(), c.mask);
       if (!prev) continue;
       ULONG64 v = 0;
       if (hw_->readMsr(0x19C, v)) {
         throttle = throttle || (v & 0x5);
+        const bool hot = (v & 0x5) != 0;
+        if (hot && !c.throttling) ++c.episodes;
+        c.throttling = hot;
         const double t = hw_->tjMax - static_cast<int>((v >> 16) & 0x7F);
         if ((v & (1ULL << 31)) && t > 0 && t < 130) {
           push(c.sensor, t);
@@ -684,6 +690,71 @@ int Telemetry::countWhea17() const {
 }
 
 int Telemetry::countThrottle() const { return simSensors_ ? 0 : hw_->throttleEpisodes; }
+
+StatusSummary Telemetry::summary() const {
+  StatusSummary r;
+  const int64_t now = static_cast<int64_t>(std::time(nullptr));
+  int64_t last = 0;
+  for (const auto& e : events) {
+    if (e.epoch > last) {
+      last = e.epoch;
+      r.lastErrorAgoSec = std::max<int64_t>(0, now - e.epoch);
+      r.lastErrorSev = e.sev;
+    }
+    if (e.epoch < now - 86400) continue;
+    ++(e.sev == Severity::Critical ? r.fatal24h : r.corrected24h);
+  }
+  bool warm = false, hot = false;
+  for (const auto& s : sensors) {
+    if (!s.isTemp || !s.valid()) continue;
+    float w, c;
+    thresholdsFor(s, w, c);
+    warm = warm || (w > 0 && s.cur >= w);
+    hot = hot || (c > 0 && s.cur >= c);
+  }
+  const bool throttling = !simSensors_ && hw_->throttling;
+  r.health = r.fatal24h > 0 || hot                  ? Health::Critical
+             : r.corrected24h > 0 || warm || throttling ? Health::Attention
+                                                        : Health::Healthy;
+  return r;
+}
+
+int Telemetry::coreCount() const { return simSensors_ ? 0 : static_cast<int>(hw_->cores.size()); }
+
+std::string Telemetry::coreName(int i) const {
+  const std::string& n = sensors[hw_->cores[i].sensor].name;  // "P-Core 0"
+  return n.substr(0, 1) + n.substr(n.find_last_of(' ') + 1);
+}
+
+CoreCellInfo Telemetry::coreCell(int i, CoreMetric m) const {
+  CoreCellInfo r;
+  if (i < 0 || i >= coreCount()) return r;
+  const Core& core = hw_->cores[i];
+  const Sensor& s = sensors[core.sensor];
+  if (!s.valid()) return r;
+  if (m == CoreMetric::Temp) {
+    r.value = s.cur;
+    r.state = s.cur >= settings.cpuCrit ? Cell::Fail : s.cur >= settings.cpuWarn ? Cell::Warn : Cell::Ok;
+  } else {
+    r.value = static_cast<float>(core.episodes);
+    r.state = core.throttling ? Cell::Fail : core.episodes > 0 ? Cell::Warn : Cell::Ok;
+  }
+  return r;
+}
+
+void Telemetry::errorsPerHour(float out[24]) const {
+  std::fill(out, out + 24, 0.0f);
+  const int64_t now = static_cast<int64_t>(std::time(nullptr));
+  for (const auto& e : events) {
+    const int64_t ago = now - e.epoch;
+    if (e.sev != Severity::Critical && ago >= 0 && ago < 86400) out[23 - ago / 3600] += 1.0f;
+  }
+}
+
+float Telemetry::nextUpdateInSec() const {
+  if (!monitoring) return -1.0f;
+  return static_cast<float>(std::max(0.0, std::max(500, settings.pollingMs) / 1000.0 - acc_));
+}
 
 void Telemetry::update(double dt) {
   if (!monitoring) return;

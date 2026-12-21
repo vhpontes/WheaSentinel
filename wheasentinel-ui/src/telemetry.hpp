@@ -17,6 +17,25 @@ constexpr int kHistN = 600;  // uma amostra por segundo: 10 minutos
 // Pelo ID do WHEA-Logger: 18, 20 e 46 são fatais; 17, 19 e 47 são erros corrigidos.
 inline Severity severityForId(int id) { return id == 18 || id == 20 || id == 46 ? Severity::Critical : Severity::Warning; }
 
+// --- Painel de status ---
+enum class Health { Healthy, Attention, Critical };
+enum class Cell { Ok, Warn, Fail, NA };
+// Só métricas com leitura real por núcleo: temperatura e bits de throttling do MSR.
+enum class CoreMetric { Temp, Throttle };
+
+struct CoreCellInfo {
+  Cell state = Cell::NA;
+  float value = 0;  // °C, ou episódios de throttling desde a abertura
+};
+
+struct StatusSummary {
+  Health health = Health::Healthy;
+  int corrected24h = 0;  // WHEA 17, 19 e 47
+  int fatal24h = 0;      // WHEA 18, 20 e 46
+  int64_t lastErrorAgoSec = -1;  // -1 = nenhum evento WHEA no log
+  Severity lastErrorSev = Severity::Info;
+};
+
 struct Sensor {
   std::string name;
   std::string device;  // agrupa visualmente
@@ -70,6 +89,15 @@ class Telemetry {
 
   int countWhea17() const;    // ID 17 nas últimas 24 h
   int countThrottle() const;  // episódios desde a abertura; -1 = sem leitura
+
+  StatusSummary summary() const;
+  int coreCount() const;                // 0 = sem leitura por núcleo
+  std::string coreName(int core) const;  // "P0", "E8"...
+  CoreCellInfo coreCell(int core, CoreMetric m) const;
+  // Eventos corrigidos por hora nas últimas 24 h (índice 23 = hora mais recente).
+  void errorsPerHour(float out[24]) const;
+  float nextUpdateInSec() const;  // < 0 = pausado
+  int64_t lastUpdateEpoch = 0;
 
   bool takeNewEventFlag() { bool f = newEventFlag_; newEventFlag_ = false; return f; }
 

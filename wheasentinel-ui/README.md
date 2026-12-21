@@ -1,7 +1,7 @@
 # WheaSentinel UI Prototype (v2.2)
 
 Protótipo da interface nova do WheaSentinel: C++17, Dear ImGui (branch `docking`) + ImPlot, Win32 + DirectX 11.
-Sensores e eventos WHEA são **reais** (`telemetry.cpp`). Temperaturas da CPU (Intel) exigem PawnIO e execução como administrador. Webhook, Syslog, gravação CSV e "Exportar Evidências" ainda não são funcionais.
+Sensores e eventos WHEA são **reais** (`telemetry.cpp`). Temperaturas da CPU (Intel) exigem PawnIO e execução como administrador. Webhook, Syslog e gravação CSV ainda não são funcionais.
 
 ## Estrutura
 
@@ -28,12 +28,16 @@ Versões fixadas por padrão: Dear ImGui `v1.90.9-docking` e ImPlot `v0.16` (os 
 
 Para builds reproduzíveis, fixe versões: `cmake -B build -DIMGUI_GIT_TAG=<sha> -DIMPLOT_GIT_TAG=<sha>`.
 
+## Painel de status
+
+Faixa de estado (Saudável / Atenção / Crítico), quatro cartões, matriz por núcleo (temperatura e throttling; exige PawnIO e administrador) e layout compacto para janela estreita. Só há leitura real: não há potência, clock, tensão nem WHEA por núcleo. Sensores e gráficos cobrem os últimos 10 minutos; os contadores WHEA cobrem 24 h do log do Windows.
+
 ## Interações
 
 - Iniciar/Pausar, troca PT/EN, filtro global (sensores, núcleos, eventos, IDs).
 - Clique em um sensor ou sparkline: gráfico ampliado dos últimos 10 minutos, com zoom, pan e crosshair.
 - Tabela WHEA ordenável, com seleção e painel de decodificação (hash SHA-256 do XML do evento).
-- Exportar a auditoria (lista, ou lista + decodificação, em CSV) e o evento selecionado (TXT) para `C:\tmp`.
+- Exportar a auditoria (lista, ou lista + decodificação, em CSV; "Exportar Evidências" grava a segunda) e o evento selecionado (TXT) para `C:\tmp`.
 - Modo OSD (também pela bandeja); fechar a janela envia o app para a bandeja, e sair é pelo menu dela.
 - `WheaSentinel.exe --simulado` abre com dados fictícios, marcados como DADOS SIMULADOS.
 

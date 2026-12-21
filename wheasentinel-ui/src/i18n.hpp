@@ -8,6 +8,15 @@ enum class Lang { PT = 0, EN = 1 };
 
 //        chave            PT-BR                                   EN-US
 #define WS_I18N_LIST(X) \
+  X(ExpList,       "Exportar lista",                      "Export list") \
+  X(ExpListDecoded,"Lista + decodificação",               "List + decoding") \
+  X(SimulatedData, "DADOS SIMULADOS: não representam este computador.", "SIMULATED DATA: this is not from this computer.") \
+  X(DataSource,    "Fonte: log System do Windows (Microsoft-Windows-WHEA-Logger) deste computador.", "Source: this computer's Windows System log (Microsoft-Windows-WHEA-Logger).") \
+  X(DescOther,     "Registro informativo do WHEA.", "Informational WHEA record.") \
+  X(AerDetail,     "Status AER", "AER status") \
+  X(NeedAdmin,     "Temperaturas da CPU indisponíveis: feche o app e abra como administrador (requer PawnIO).", "CPU temperatures unavailable: close the app and run it as administrator (needs PawnIO).") \
+  X(KpiCpuLoad,    "CARGA DA CPU",                        "CPU LOAD") \
+  X(NoReading,     "N/D",                                 "N/A") \
   X(Monitoring,    "Monitorando",                         "Monitoring") \
   X(Paused,        "Pausado",                             "Paused") \
   X(Start,         "Iniciar",                             "Start") \
@@ -48,13 +57,6 @@ enum class Lang { PT = 0, EN = 1 };
   X(SevWarn,       "AVISO",                               "WARN") \
   X(SevCrit,       "CRÍTICO",                             "CRIT") \
   X(Decoder,       "Decodificação do Evento",             "Event Decoder") \
-  X(ExpList,       "Exportar lista",                      "Export list") \
-  X(ExpListDecoded,"Lista + decodificação",               "List + decoding") \
-  X(ExpEvent,      "Exportar evento",                     "Export event") \
-  X(ExpSaved,      "Salvo em:",                           "Saved to:") \
-  X(ExpFailed,     "Não foi possível gravar em C:\\tmp.", "Could not write to C:\\tmp.") \
-  X(SimulatedData, "DADOS SIMULADOS: não representam este computador.", "SIMULATED DATA: this is not from this computer.") \
-  X(DataSource,    "Fonte: log System do Windows (Microsoft-Windows-WHEA-Logger) deste computador.", "Source: this computer's Windows System log (Microsoft-Windows-WHEA-Logger).") \
   X(NoSelection,   "Selecione um evento na tabela para ver os detalhes.", "Select an event in the table to see details.") \
   X(DevPcie,       "Dispositivo PCIe",                    "PCIe device") \
   X(Location,      "Localização (B:D.F)",                 "Location (B:D.F)") \
@@ -65,12 +67,16 @@ enum class Lang { PT = 0, EN = 1 };
   X(Failed,        "Falhou",                              "Failed") \
   X(Disabled,      "Desativado",                          "Disabled") \
   X(Integrity,     "Hash SHA-256 de integridade",         "SHA-256 integrity hash") \
+  X(ExpCsv,        "Tabela CSV",                          "Table CSV") \
+  X(ExpHtml,       "Relatório HTML",                      "HTML report") \
+  X(ExpEvent,      "Exportar evento",                     "Export event") \
+  X(ExpSaved,      "Salvo em:",                           "Saved to:") \
+  X(ExpFailed,     "Falha ao salvar em:",                 "Failed to save to:") \
+  X(ExpNothing,    "Nenhum evento para exportar.",        "No events to export.") \
   X(Copy,          "Copiar",                              "Copy") \
   X(DescPcie,      "Erro de barramento PCIe reportado via WHEA (ID 17): TLP/DLLP corrigível detectado no link. Verifique cabo riser, slot e energia do dispositivo.", "PCIe bus error reported via WHEA (ID 17): correctable TLP/DLLP error detected on the link. Check riser cable, slot seating and device power.") \
   X(DescMce,       "Machine Check Exception fatal: falha de hardware não corrigível reportada pelo processador (banco MCA).", "Fatal Machine Check Exception: uncorrectable hardware fault reported by the processor (MCA bank).") \
-  X(DescOther,     "Registro informativo do WHEA.", "Informational WHEA record.") \
-  X(AerDetail,     "Status AER", "AER status") \
-  X(NeedAdmin,     "Temperaturas da CPU indisponíveis: feche o app e abra como administrador (requer PawnIO).", "CPU temperatures unavailable: close the app and run it as administrator (needs PawnIO).") \
+  X(DescThrottle,  "Thermal throttling: frequência reduzida porque o limite térmico foi atingido. Verifique cooler, pasta térmica e fluxo de ar.", "Thermal throttling: clocks reduced because the thermal limit was reached. Check cooler, thermal paste and airflow.") \
   X(DescCorrected, "Erro de hardware corrigido (ECC/cache). Nenhuma ação imediata, monitore a recorrência.", "Corrected hardware error (ECC/cache). No immediate action; watch for recurrence.") \
   X(CsvRec,        "CSV: Gravando",                       "CSV: Recording") \
   X(CsvIdle,       "CSV: Inativo",                        "CSV: Idle") \
@@ -120,6 +126,46 @@ enum class Lang { PT = 0, EN = 1 };
   X(TrayOsd,       "Alternar Modo OSD",                   "Toggle OSD Mode") \
   X(TrayExit,      "Sair",                                "Exit") \
   X(TrayNewEvent,  "Novo evento de hardware detectado",   "New hardware event detected") \
+  X(StHealthy,     "Saudável",                            "Healthy") \
+  X(StAttention,   "Atenção",                             "Attention") \
+  X(StCritical,    "Crítico",                             "Critical") \
+  X(StSystem,      "Estado do sistema",                   "System status") \
+  X(Corrected,     "Corrigidos",                          "Corrected") \
+  X(Fatal,         "Fatais",                              "Fatal") \
+  X(Last24h,       "24h",                                 "24h") \
+  X(Simulate,      "Simular",                             "Simulate") \
+  X(SimShort,      "Sim",                                 "Sim") \
+  X(SimAuto,       "Auto",                                "Auto") \
+  X(KpiCorr24,     "CORRIGIDOS (24h)",                    "CORRECTED (24h)") \
+  X(KpiMaxTemp,    "TEMP. MÁXIMA",                        "MAX TEMP") \
+  X(KpiPower,      "POTÊNCIA",                            "POWER") \
+  X(KpiLastErr,    "ÚLTIMO ERRO",                         "LAST ERROR") \
+  X(KpiPerHour,    "por hora",                            "per hour") \
+  X(KpiCpuGpu,     "CPU + GPU",                           "CPU + GPU") \
+  X(NoneYet,       "Nenhum",                              "None") \
+  X(RelNow,        "agora",                               "now") \
+  X(RelAgo,        "há %s",                               "%s ago") \
+  X(DurMin,        "%d min",                              "%d min") \
+  X(DurHour,       "%d h",                                "%d h") \
+  X(DurDay,        "%d d",                                "%d d") \
+  X(MatrixTitle,   "Status por núcleo",                   "Per-core status") \
+  X(RowTemp,       "Temp.",                               "Temp") \
+  X(RowClock,      "Clock",                               "Clock") \
+  X(RowVolt,       "Tensão",                              "Volt.") \
+  X(RowWhea,       "WHEA",                                "WHEA") \
+  X(RowThrottle,   "Throttle",                            "Throttle") \
+  X(CellOk,        "OK",                                  "OK") \
+  X(CellWarn,      "Atenção",                             "Warn") \
+  X(CellFail,      "Falha",                               "Fail") \
+  X(CellNA,        "N/D",                                 "N/A") \
+  X(When,          "Quando",                              "When") \
+  X(SuggestAction, "Ação sugerida",                       "Suggested action") \
+  X(ActPcie,       "Reassente a placa/riser e confira a energia", "Reseat card/riser and check power") \
+  X(ActMce,        "Exporte evidências e teste CPU/RAM",  "Export evidence, stress-test CPU/RAM") \
+  X(ActThrottle,   "Limpe o cooler e revise o fluxo de ar", "Clean cooler and check airflow") \
+  X(ActCorrected,  "Sem ação imediata: monitore",         "No action yet: keep monitoring") \
+  X(Updated,       "Atualizado",                          "Updated") \
+  X(NextIn,        "próxima em",                          "next in") \
   X(OsdRightClick, "Clique direito: fechar",              "Right-click: close")
 
 enum class S {

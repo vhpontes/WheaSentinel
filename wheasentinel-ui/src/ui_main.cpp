@@ -1,7 +1,8 @@
-#include "ui_main.hpp"
+﻿#include "ui_main.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -66,15 +67,6 @@ void monoText(const ImVec4& c, const char* fmt, A... a) {
 
 void dimText(const char* t) { ImGui::TextColored(kDim, "%s", t); }
 
-// Barra de progresso estilizada (cantos arredondados, cor por limiar).
-void styledBar(float frac, const ImVec4& c, float height = 8.0f) {
-  ImVec2 p = ImGui::GetCursorScreenPos();
-  float w = ImGui::GetContentRegionAvail().x;
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-  dl->AddRectFilled(p, ImVec2(p.x + w, p.y + height), col(kBorder), height * 0.5f);
-  dl->AddRectFilled(p, ImVec2(p.x + w * std::clamp(frac, 0.0f, 1.0f), p.y + height), col(c), height * 0.5f);
-  ImGui::Dummy(ImVec2(w, height));
-}
 
 // Badge de severidade desenhado com ImDrawList.
 void severityBadge(ImDrawList* dl, ImVec2 p, Severity s, float w = 58, float h = 18) {
@@ -91,6 +83,123 @@ std::string fmtVal(const Sensor& s, float v) {
   std::snprintf(b, sizeof b, "%.*f %s", s.decimals, v, s.unit);
   return b;
 }
+
+const char* kindAction(EventKind k) {
+  switch (k) {
+    case EventKind::PcieWhea17: return tr(S::ActPcie);
+    case EventKind::MachineCheck: return tr(S::ActMce);
+    default: return tr(S::ActCorrected);
+  }
+}
+
+float uiScale() { return ImGui::GetIO().FontGlobalScale; }
+
+// ---- Tempo relativo ("há 12 min") ------------------------------------------
+std::string durText(int64_t sec) {
+  char b[32];
+  if (sec < 60) return tr(S::RelNow);
+  if (sec < 3600) std::snprintf(b, sizeof b, tr(S::DurMin), static_cast<int>(sec / 60));
+  else if (sec < 48 * 3600) std::snprintf(b, sizeof b, tr(S::DurHour), static_cast<int>(sec / 3600));
+  else std::snprintf(b, sizeof b, tr(S::DurDay), static_cast<int>(sec / 86400));
+  return b;
+}
+std::string relTime(int64_t epoch) {
+  const int64_t sec = std::max<int64_t>(0, static_cast<int64_t>(std::time(nullptr)) - epoch);
+  if (sec < 60) return tr(S::RelNow);
+  char b[48];
+  std::snprintf(b, sizeof b, tr(S::RelAgo), durText(sec).c_str());
+  return b;
+}
+
+// Corta o texto com reticências para caber em maxW pixels (UTF-8 seguro).
+std::string ellipsize(const std::string& t, float maxW) {
+  if (ImGui::CalcTextSize(t.c_str()).x <= maxW) return t;
+  std::string r = t;
+  while (!r.empty()) {
+    while (!r.empty() && (static_cast<unsigned char>(r.back()) & 0xC0) == 0x80) r.pop_back();
+    if (!r.empty()) r.pop_back();
+    const std::string c = r + "\xE2\x80\xA6";
+    if (ImGui::CalcTextSize(c.c_str()).x <= maxW) return c;
+  }
+  return "\xE2\x80\xA6";
+}
+
+// ---- Ícones de estado: a FORMA diferencia o estado (não depende só da cor) --
+// OK = círculo + visto | Atenção = triângulo + ! | Falha = quadrado + X | N/D = círculo vazado + traço
+ImVec4 cellColor(Cell c) { return c == Cell::Ok ? kGreen : c == Cell::Warn ? kAmber : c == Cell::Fail ? kRed : kDim; }
+const char* cellName(Cell c) {
+  return tr(c == Cell::Ok ? S::CellOk : c == Cell::Warn ? S::CellWarn : c == Cell::Fail ? S::CellFail : S::CellNA);
+}
+Cell healthCell(Health h) { return h == Health::Healthy ? Cell::Ok : h == Health::Attention ? Cell::Warn : Cell::Fail; }
+const char* healthName(Health h) {
+  return tr(h == Health::Healthy ? S::StHealthy : h == Health::Attention ? S::StAttention : S::StCritical);
+}
+
+void stateIcon(ImDrawList* dl, ImVec2 c, float r, Cell s) {
+  const ImVec4 v = cellColor(s);
+  const ImU32 cc = col(v);
+  const float t = std::max(1.5f, r * 0.18f);
+  switch (s) {
+    case Cell::Ok: {
+      dl->AddCircleFilled(c, r, col(v, 0.20f));
+      dl->AddCircle(c, r, cc, 0, t * 0.8f);
+      const ImVec2 pts[3] = {{c.x - r * 0.45f, c.y + r * 0.02f}, {c.x - r * 0.10f, c.y + r * 0.38f}, {c.x + r * 0.50f, c.y - r * 0.36f}};
+      dl->AddPolyline(pts, 3, cc, ImDrawFlags_None, t);
+      break;
+    }
+    case Cell::Warn: {
+      const ImVec2 a(c.x, c.y - r), b(c.x - r * 1.05f, c.y + r * 0.8f), d(c.x + r * 1.05f, c.y + r * 0.8f);
+      dl->AddTriangleFilled(a, b, d, col(v, 0.20f));
+      dl->AddTriangle(a, b, d, cc, t * 0.8f);
+      dl->AddLine(ImVec2(c.x, c.y - r * 0.28f), ImVec2(c.x, c.y + r * 0.22f), cc, t);
+      dl->AddCircleFilled(ImVec2(c.x, c.y + r * 0.52f), t * 0.7f, cc);
+      break;
+    }
+    case Cell::Fail: {
+      dl->AddRectFilled(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), cc, r * 0.3f);
+      const float k = r * 0.42f;
+      dl->AddLine(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), col(kBg), t);
+      dl->AddLine(ImVec2(c.x - k, c.y + k), ImVec2(c.x + k, c.y - k), col(kBg), t);
+      break;
+    }
+    default:
+      dl->AddCircle(c, r, cc, 0, t * 0.8f);
+      dl->AddLine(ImVec2(c.x - r * 0.45f, c.y), ImVec2(c.x + r * 0.45f, c.y), cc, t);
+      break;
+  }
+}
+
+// ---- Sparklines dos cartões KPI (ImDrawList puro: leves e sem ImPlot) -------
+void sparkBg(ImDrawList* dl, ImVec2 p, ImVec2 sz) {
+  dl->AddRectFilled(p, ImVec2(p.x + sz.x, p.y + sz.y), col(kBg, 0.55f), 4.0f);
+}
+void sparkLine(ImDrawList* dl, ImVec2 p, ImVec2 sz, const float* v, int n, const ImVec4& c) {
+  sparkBg(dl, p, sz);
+  if (n < 2) return;
+  float mn = FLT_MAX, mx = -FLT_MAX;
+  for (int i = 0; i < n; ++i) { mn = std::min(mn, v[i]); mx = std::max(mx, v[i]); }
+  if (mx - mn < 1e-3f) { mx = mn + 1.0f; }
+  const float padY = 3.0f, bottom = p.y + sz.y - padY;
+  std::vector<ImVec2> pts(n);
+  for (int i = 0; i < n; ++i)
+    pts[i] = ImVec2(p.x + sz.x * i / (n - 1), bottom - (v[i] - mn) / (mx - mn) * (sz.y - 2 * padY));
+  for (int i = 0; i + 1 < n; ++i)
+    dl->AddQuadFilled(pts[i], pts[i + 1], ImVec2(pts[i + 1].x, bottom), ImVec2(pts[i].x, bottom), col(c, 0.16f));
+  dl->AddPolyline(pts.data(), n, col(c), ImDrawFlags_None, 1.6f);
+  dl->AddCircleFilled(pts[n - 1], 2.6f, col(c));
+}
+void sparkBars(ImDrawList* dl, ImVec2 p, ImVec2 sz, const float* v, int n, const ImVec4& c) {
+  sparkBg(dl, p, sz);
+  float mx = 1.0f;
+  for (int i = 0; i < n; ++i) mx = std::max(mx, v[i]);
+  const float bw = sz.x / n, bottom = p.y + sz.y - 2.0f;
+  for (int i = 0; i < n; ++i) {
+    if (v[i] <= 0) { dl->AddRectFilled(ImVec2(p.x + i * bw + 1, bottom - 1), ImVec2(p.x + (i + 1) * bw - 1, bottom), col(kBorder)); continue; }
+    const float h = std::max(2.0f, (v[i] / mx) * (sz.y - 6.0f));
+    dl->AddRectFilled(ImVec2(p.x + i * bw + 1, bottom - h), ImVec2(p.x + (i + 1) * bw - 1, bottom), col(c, i == n - 1 ? 1.0f : 0.75f), 1.0f);
+  }
+}
+
 
 }  // namespace
 
@@ -197,8 +306,19 @@ void UiMain::render(float dt) {
                    ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus);
   ImGui::PopStyleVar(2);
 
+  // Versão compacta (janela pequena / celular): uma coluna rolável, KPIs 2x2, matriz sem valores numéricos.
+  const bool compact = ImGui::GetContentRegionAvail().x < 1100.0f * uiScale();
+  if (compact) drawLayoutCompact();
+  else drawLayoutWide();
+
+  drawModals(dt);
+  ImGui::End();
+}
+
+void UiMain::drawLayoutWide() {
   drawHeader();
-  drawKpis();
+  drawStatusBanner(false);
+  drawKpiRow(false);
 
   const float footerH = 30.0f;
   const ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -215,9 +335,33 @@ void UiMain::render(float dt) {
   drawEventDetails(bodyH - evH - ImGui::GetStyle().ItemSpacing.y);
   ImGui::EndGroup();
 
-  drawFooter();
-  drawModals(dt);
-  ImGui::End();
+  drawFooter(false);
+}
+
+void UiMain::drawLayoutCompact() {
+  drawHeaderCompact();
+  const float footerH = 30.0f;
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+  ImGui::BeginChild("##scroll", ImVec2(0, -(footerH + ImGui::GetStyle().ItemSpacing.y)), false);
+  ImGui::PopStyleColor();
+
+  drawStatusBanner(true);
+  drawKpiRow(true);
+
+  ImGui::BeginChild("##matrixc", ImVec2(0, 0), ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar);
+  ImGui::TextColored(kText, "%s", tr(S::MatrixTitle));
+  drawCoreMatrix(true);
+  ImGui::EndChild();
+
+  ImGui::BeginChild("##eventsc", ImVec2(0, 0), ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar);
+  drawEventCards();
+  ImGui::EndChild();
+
+  ImGui::SetNextItemOpen(false, ImGuiCond_Once);
+  if (ImGui::CollapsingHeader(tr(S::Telemetry))) drawSensorSections(true);
+  ImGui::EndChild();
+
+  drawFooter(true);
 }
 
 // ============================================================================
@@ -266,10 +410,10 @@ void UiMain::drawHeader() {
   ImGui::SetCursorPosY(cy - ImGui::GetFrameHeight() * 0.5f);
   ImGui::PushStyleColor(ImGuiCol_Button, on ? rgb(0x3A2E12) : rgb(0x153A20));
   ImGui::PushStyleColor(ImGuiCol_ButtonHovered, on ? rgb(0x4B3B16) : rgb(0x1B4B28));
-  if (ImGui::Button(on ? tr(S::Pause) : tr(S::Start), ImVec2(92, 0))) data_.monitoring = !data_.monitoring;
+  if (ImGui::Button(on ? tr(S::Pause) : tr(S::Start), ImVec2(92 * uiScale(), 0))) data_.monitoring = !data_.monitoring;
   ImGui::PopStyleColor(2);
   ImGui::SameLine();
-  if (ImGui::Button(tr(S::Export))) { openExport_ = true; exportDone_ = exportRunning_ = false; exportProgress_ = 0; }
+  if (ImGui::Button(tr(S::Export))) exportTable(true);
   ImGui::SameLine();
   if (osdActive) {
     ImGui::PushStyleColor(ImGuiCol_Button, rgb(0x58A6FF, 0.25f));
@@ -286,7 +430,7 @@ void UiMain::drawHeader() {
   for (int i = 0; i < 2; ++i) {
     const bool sel = static_cast<int>(g_lang) == i;
     if (sel) ImGui::PushStyleColor(ImGuiCol_Button, rgb(0x58A6FF, 0.28f));
-    if (ImGui::Button(i == 0 ? "PT" : "EN", ImVec2(38, 0)) && !sel) {
+    if (ImGui::Button(i == 0 ? "PT" : "EN", ImVec2(38 * uiScale(), 0)) && !sel) {
       g_lang = static_cast<Lang>(i);
       if (onLanguageChanged) onLanguageChanged();
     }
@@ -306,79 +450,363 @@ void UiMain::drawHeader() {
 }
 
 // ============================================================================
-// 2. KPI cards
+// 1b. Header compacto (janela pequena)
 // ============================================================================
-void UiMain::drawKpis() {
-  const float sp = ImGui::GetStyle().ItemSpacing.x;
-  const float cw = std::floor((ImGui::GetContentRegionAvail().x - 3 * sp) / 4.0f);
-  const float ch = 108.0f;
-  const auto& S_ = data_.sensors;
-  const Sensor& pk = S_[data_.iCpuPkgTemp];
-  const Sensor& ld = S_[data_.iCpuLoad];
-  const Sensor& gp = S_[data_.iGpuTemp];
-  float w1, c1, wn, cr;
-  data_.thresholdsFor(pk, w1, c1);
+void UiMain::drawHeaderCompact() {
+  const float sc = uiScale();
+  ImGui::BeginChild("##hdrc", ImVec2(0, 86.0f * sc), ImGuiChildFlags_Border, ImGuiWindowFlags_NoScrollbar);
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const bool on = data_.monitoring;
 
-  auto card = [&](const char* id, S title, auto&& body) {
-    ImGui::BeginChild(id, ImVec2(cw, ch), true, ImGuiWindowFlags_NoScrollbar);
-    ImGui::SetCursorPosY(8);
-    ImGui::TextColored(kDim, "%s", tr(title));
-    body();
-    ImGui::EndChild();
-    ImGui::SameLine();
-  };
+  // Linha 1: logo + nome + estado | Pausar | PT EN
+  ImVec2 p = ImGui::GetCursorScreenPos();
+  dl->AddRectFilled(ImVec2(p.x, p.y + 2), ImVec2(p.x + 18 * sc, p.y + 20 * sc), col(kCyan, 0.18f), 5.0f);
+  dl->AddRect(ImVec2(p.x, p.y + 2), ImVec2(p.x + 18 * sc, p.y + 20 * sc), col(kCyan), 5.0f);
+  dl->AddCircleFilled(ImVec2(p.x + 9 * sc, p.y + 11 * sc), 3.5f * sc, col(kCyan));
+  ImGui::Dummy(ImVec2(22 * sc, 22 * sc));
+  ImGui::SameLine();
+  ImGui::TextColored(kText, "WheaSentinel");
+  ImGui::SameLine(0, 8);
+  dl->AddCircleFilled(ImVec2(ImGui::GetCursorScreenPos().x + 4, ImGui::GetCursorScreenPos().y + 10 * sc), 4.0f, col(on ? kGreen : kAmber));
+  ImGui::Dummy(ImVec2(10, 10));
 
-  card("##k1", S::KpiCpu, [&] {
-    ImGui::PushFont(g_fontBig);
-    if (pk.valid()) ImGui::TextColored(statusColor(pk.cur, w1, c1), "%.0f°C / %.0f°C", pk.avg, pk.mx);
-    else ImGui::TextColored(kDim, "- / -");
-    ImGui::PopFont();
-    dimText(tr(S::PkgAvgMax));
-    ImGui::SameLine(0, 14);
-    monoText(kText, "%s %.0f%%", tr(S::GlobalLoad), ld.cur);
-  });
+  ImGui::SameLine();
+  {  // grupo da direita: Pausar + PT + EN, alinhado pela largura real dos botões
+    const float fp = ImGui::GetStyle().FramePadding.x * 2;
+    const float groupW = ImGui::CalcTextSize(tr(on ? S::Pause : S::Start)).x + fp + ImGui::CalcTextSize("PT").x + fp +
+                         ImGui::CalcTextSize("EN").x + fp + 2 * 3.0f;
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX() + 6, ImGui::GetWindowWidth() - groupW - ImGui::GetStyle().WindowPadding.x));
+  }
+  ImGui::PushStyleColor(ImGuiCol_Button, on ? rgb(0x3A2E12) : rgb(0x153A20));
+  if (ImGui::SmallButton(on ? tr(S::Pause) : tr(S::Start))) data_.monitoring = !data_.monitoring;
+  ImGui::PopStyleColor();
+  for (int i = 0; i < 2; ++i) {
+    ImGui::SameLine(0, 3);
+    const bool sel = static_cast<int>(g_lang) == i;
+    if (sel) ImGui::PushStyleColor(ImGuiCol_Button, rgb(0x58A6FF, 0.28f));
+    if (ImGui::SmallButton(i == 0 ? "PT" : "EN") && !sel) {
+      g_lang = static_cast<Lang>(i);
+      if (onLanguageChanged) onLanguageChanged();
+    }
+    if (sel) ImGui::PopStyleColor();
+  }
 
-  card("##k2", S::KpiGpuStor, [&] {
-    float hot = 0;
-    for (int i : data_.nvmeTempIdx) hot = std::max(hot, S_[i].cur);
-    data_.thresholdsFor(gp, wn, cr);
-    ImGui::PushFont(g_fontBig);
-    if (gp.valid()) ImGui::TextColored(statusColor(gp.cur, wn, cr), "%.0f°C", gp.cur);
-    else ImGui::TextColored(kDim, "-");
-    ImGui::SameLine(0, 18);
-    if (hot > 0) ImGui::TextColored(statusColor(hot, data_.settings.nvmeWarn, data_.settings.nvmeCrit), "%.0f°C", hot);
-    else ImGui::TextColored(kDim, "-");
-    ImGui::PopFont();
-    dimText(tr(S::GpuMain));
-    ImGui::SameLine(0, 24);
-    dimText(tr(S::NvmeHot));
-  });
-
-  card("##k3", S::KpiRam, [&] {
-    const float used = S_[data_.iRamUsed].cur, frac = used / data_.totalRamGB;
-    ImGui::PushFont(g_fontBig);
-    ImGui::TextColored(kText, "%.1f / %.0f GB", used, data_.totalRamGB);
-    ImGui::PopFont();
-    styledBar(frac, statusColor(frac * 100, 85, 95));
-    dimText(tr(S::RamUsed));
-    ImGui::SameLine(0, 12);
-    monoText(kText, "%.0f%%", frac * 100.0f);
-  });
-
-  // Último card sem SameLine final
-  ImGui::BeginChild("##k4", ImVec2(cw, ch), true, ImGuiWindowFlags_NoScrollbar);
-  ImGui::SetCursorPosY(8);
-  ImGui::TextColored(kDim, "%s", tr(S::KpiWhea));
-  const int w17 = data_.countWhea17(), thr = data_.countThrottle();
-  ImGui::PushFont(g_fontBig);
-  ImGui::TextColored(w17 > 0 ? kRed : kGreen, "%d", w17);
-  ImGui::SameLine(0, 22);
-  if (thr < 0) ImGui::TextColored(kDim, "-");
-  else ImGui::TextColored(thr > 0 ? kRed : kGreen, "%d", thr);
-  ImGui::PopFont();
-  dimText(tr(S::PcieWhea));
-  ImGui::TextColored(kDim, "%s", tr(S::ThrottleEv));
+  // Linha 2: filtro + menu (Exportar / OSD / Configurações)
+  const float menuW = 40.0f * sc;
+  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - menuW - ImGui::GetStyle().ItemSpacing.x);
+  ImGui::InputTextWithHint("##filter", tr(S::SearchHint), filter_, sizeof filter_);
+  ImGui::SameLine();
+  if (ImGui::Button("...", ImVec2(menuW, 0))) ImGui::OpenPopup("##hmenu");
+  if (ImGui::BeginPopup("##hmenu")) {
+    if (ImGui::Selectable(tr(S::Export))) exportTable(true);
+    if (ImGui::Selectable(tr(S::Osd)) && onToggleOsd) onToggleOsd();
+    if (ImGui::Selectable(tr(S::Settings))) openSettings_ = true;
+    ImGui::EndPopup();
+  }
   ImGui::EndChild();
+}
+
+// ============================================================================
+// 2a. Faixa de status global (Saudável / Atenção / Crítico)
+// ============================================================================
+void UiMain::drawStatusBanner(bool compact) {
+  const float sc = uiScale();
+  const StatusSummary st = data_.summary();
+  const Health hv = data_.sensorsSimulated() && healthOverride_ >= 0 ? static_cast<Health>(healthOverride_) : st.health;
+  const ImVec4 hc = cellColor(healthCell(hv));
+  const float height = (compact ? 70.0f : 50.0f) * sc;
+
+  const ImVec4 bg(kCard.x * 0.85f + hc.x * 0.15f, kCard.y * 0.85f + hc.y * 0.15f, kCard.z * 0.85f + hc.z * 0.15f, 1.0f);
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, bg);
+  ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(hc.x, hc.y, hc.z, 0.65f));
+  ImGui::BeginChild("##banner", ImVec2(0, height), ImGuiChildFlags_Border, ImGuiWindowFlags_NoScrollbar);
+  ImGui::PopStyleColor(2);
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const ImVec2 wp = ImGui::GetWindowPos();
+  const float line1Y = compact ? 20.0f * sc : height * 0.5f;
+
+  stateIcon(dl, ImVec2(wp.x + 24 * sc, wp.y + line1Y), 11.0f * sc, healthCell(hv));
+  ImGui::SetCursorPos(ImVec2(46 * sc, line1Y - 11.0f * sc));
+  ImGui::PushFont(g_fontBig);
+  ImGui::SetWindowFontScale(0.72f);
+  ImGui::TextColored(hc, "%s", healthName(hv));
+  ImGui::SetWindowFontScale(1.0f);
+  ImGui::PopFont();
+
+  // Contadores WHEA (24h): sempre com número e texto, a cor só reforça.
+  auto chip = [&](S label, int n, const ImVec4& active) {
+    ImGui::TextColored(kDim, "%s", tr(label));
+    ImGui::SameLine(0, 5);
+    monoText(n > 0 ? active : kText, "%d", n);
+  };
+  if (compact) {
+    ImGui::SetCursorPos(ImVec2(46 * sc, 42.0f * sc));
+  } else {
+    ImGui::SameLine(0, 28 * sc);
+    ImGui::SetCursorPosY(line1Y - ImGui::GetTextLineHeight() * 0.5f);
+  }
+  chip(S::Corrected, st.corrected24h, kAmber);
+  ImGui::SameLine(0, 5);
+  dimText(tr(S::Last24h));
+  ImGui::SameLine(0, 18 * sc);
+  chip(S::Fatal, st.fatal24h, kRed);
+  ImGui::SameLine(0, 5);
+  dimText(tr(S::Last24h));
+
+  // Aviso de origem: dados simulados, ou CPU sem leitura por falta de privilégio
+  const bool fake = data_.sensorsSimulated() || data_.eventsSimulated();
+  if (!compact && (fake || !data_.cpuTempAvailable)) {
+    ImGui::SameLine(0, 24 * sc);
+    ImGui::TextColored(kAmber, "%s", tr(fake ? S::SimulatedData : S::NeedAdmin));
+  }
+  if (!data_.sensorsSimulated()) { ImGui::EndChild(); return; }
+  // Forçar o estado (só no modo --simulado): Auto -> Saudável -> Atenção -> Crítico
+  char lbl[64];
+  const char* cur = healthOverride_ < 0 ? tr(S::SimAuto) : healthName(static_cast<Health>(healthOverride_));
+  std::snprintf(lbl, sizeof lbl, "%s: %s###sim", tr(compact ? S::SimShort : S::Simulate), cur);
+  const float bw = ImGui::CalcTextSize(lbl).x + ImGui::GetStyle().FramePadding.x * 2;
+  ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - bw - 12 * sc, compact ? 6.0f * sc : height * 0.5f - ImGui::GetTextLineHeight() * 0.5f - 2));
+  if (ImGui::SmallButton(lbl)) healthOverride_ = healthOverride_ >= 2 ? -1 : healthOverride_ + 1;
+  ImGui::EndChild();
+}
+
+// ============================================================================
+// 2b. Cartões KPI com sparkline
+// ============================================================================
+void UiMain::drawKpiRow(bool compact) {
+  const float sc = uiScale();
+  const float sp = ImGui::GetStyle().ItemSpacing.x;
+  const int cols = compact ? 2 : 4;
+  const float cw = std::floor((ImGui::GetContentRegionAvail().x - (cols - 1) * sp) / cols);
+  const float ch = (compact ? 104.0f : 116.0f) * sc;
+  const float sparkH = (compact ? 24.0f : 28.0f) * sc;
+  const auto& SN = data_.sensors;
+  const StatusSummary st = data_.summary();
+
+  auto card = [&](int idx, const char* id, S title, auto&& body) {
+    if (idx % cols != 0) ImGui::SameLine();
+    ImGui::BeginChild(id, ImVec2(cw, ch), ImGuiChildFlags_Border, ImGuiWindowFlags_NoScrollbar);
+    ImGui::SetCursorPosY(6 * sc);
+    ImGui::TextColored(kDim, "%s", ellipsize(tr(title), cw - 20 * sc).c_str());
+    const ImVec2 wp = ImGui::GetWindowPos();
+    const ImVec2 sp0(wp.x + 10 * sc, wp.y + ch - sparkH - 8 * sc);
+    const ImVec2 ssz(cw - 20 * sc, sparkH);
+    ImGui::PushFont(g_fontBig);
+    ImGui::SetWindowFontScale(compact ? 0.78f : 0.92f);
+    body(sp0, ssz);
+    ImGui::EndChild();
+  };
+  // Valor grande + legenda (o corpo do cartão termina com PopFont via bigEnd)
+  auto bigEnd = [&] { ImGui::SetWindowFontScale(1.0f); ImGui::PopFont(); };
+
+  // 1) Erros WHEA corrigidos nas últimas 24h (barras por hora)
+  card(0, "##k1", S::KpiCorr24, [&](ImVec2 p, ImVec2 sz) {
+    ImGui::TextColored(st.corrected24h > 0 ? kAmber : kGreen, "%d", st.corrected24h);
+    bigEnd();
+    dimText(tr(S::KpiPerHour));
+    float perHour[24];
+    data_.errorsPerHour(perHour);
+    sparkBars(ImGui::GetWindowDrawList(), p, sz, perHour, 24, kAmber);
+  });
+
+  // 2) Temperatura máxima entre os sensores térmicos com leitura
+  card(1, "##k2", S::KpiMaxTemp, [&](ImVec2 p, ImVec2 sz) {
+    const Sensor* hot = nullptr;
+    for (const auto& s : SN)
+      if (s.isTemp && s.valid() && (!hot || s.cur > hot->cur)) hot = &s;
+    float w = 0, c = 0;
+    if (hot) data_.thresholdsFor(*hot, w, c);
+    if (hot) ImGui::TextColored(statusColor(hot->cur, w, c), "%.0f°C", hot->cur);
+    else ImGui::TextColored(kDim, "%s", tr(S::NoReading));
+    bigEnd();
+    dimText(hot ? ellipsize(hot->device + " · " + hot->name, cw - 20 * sc).c_str() : "-");
+    if (hot) sparkLine(ImGui::GetWindowDrawList(), p, sz, hot->hist.data(), static_cast<int>(hot->hist.size()), statusColor(hot->cur, w, c));
+  });
+
+  // 3) Carga da CPU
+  card(2, "##k3", S::KpiCpuLoad, [&](ImVec2 p, ImVec2 sz) {
+    const Sensor& l = SN[data_.iCpuLoad];
+    if (l.valid()) ImGui::TextColored(kText, "%.0f%%", l.cur);
+    else ImGui::TextColored(kDim, "%s", tr(S::NoReading));
+    bigEnd();
+    dimText(l.valid() ? ellipsize(l.device, cw - 20 * sc).c_str() : "-");
+    sparkLine(ImGui::GetWindowDrawList(), p, sz, l.hist.data(), static_cast<int>(l.hist.size()), kCyan);
+  });
+
+  // 4) Tempo desde o último erro + linha do tempo de 24h (marcas por evento)
+  card(3, "##k4", S::KpiLastErr, [&](ImVec2 p, ImVec2 sz) {
+    const bool none = st.lastErrorAgoSec < 0;
+    const ImVec4 c = none ? kGreen : st.lastErrorAgoSec < 900 ? (st.lastErrorSev == Severity::Critical ? kRed : kAmber) : kGreen;
+    ImGui::TextColored(c, "%s", none ? tr(S::NoneYet) : durText(st.lastErrorAgoSec).c_str());
+    bigEnd();
+    dimText(none ? "" : relTime(static_cast<int64_t>(std::time(nullptr)) - st.lastErrorAgoSec).c_str());
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    sparkBg(dl, p, sz);
+    const int64_t now = static_cast<int64_t>(std::time(nullptr));
+    for (const auto& e : data_.events) {
+      const float ago = static_cast<float>(now - e.epoch);
+      if (ago < 0 || ago > 24 * 3600.0f) continue;
+      const float x = p.x + sz.x * (1.0f - ago / (24 * 3600.0f));
+      const bool fatal = e.kind == EventKind::MachineCheck;
+      const float h = fatal ? sz.y - 6 : (sz.y - 6) * 0.6f;
+      dl->AddLine(ImVec2(x, p.y + sz.y - 3), ImVec2(x, p.y + sz.y - 3 - h), col(fatal ? kRed : e.id == 17 ? kAmber : kCyan), 2.0f);
+    }
+  });
+}
+
+// ============================================================================
+// 2c. Matriz de status por núcleo (ícone + cor; a forma do ícone carrega o estado)
+// ============================================================================
+void UiMain::drawCoreMatrix(bool compact) {
+  const float sc = uiScale();
+  struct Row { CoreMetric m; S label; };
+  static const Row rows[] = {{CoreMetric::Temp, S::RowTemp}, {CoreMetric::Throttle, S::RowThrottle}};
+  constexpr int kRows = 2;
+  const int cores = data_.coreCount();
+  if (cores == 0) {  // sem PawnIO/administrador não há leitura por núcleo
+    ImGui::TextWrapped("%s", tr(data_.sensorsSimulated() ? S::NoReading : S::NeedAdmin));
+    return;
+  }
+  const float availW = ImGui::GetContentRegionAvail().x;
+  const float labelW = (compact ? 62.0f : 78.0f) * sc;
+  const float cellW = std::clamp((availW - labelW) / cores, 24.0f * sc, 78.0f * sc);
+  const float cellH = (compact ? 28.0f : 32.0f) * sc;
+  const float hdrH = 22.0f * sc;
+  const bool showVal = cellW >= 54.0f * sc;
+  const float r = std::min(cellH * 0.34f, 10.0f * sc);
+  const float fh = ImGui::GetFontSize();
+
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const float totalW = labelW + cores * cellW;
+
+  for (int c = 0; c < cores; ++c) {
+    const std::string cn = data_.coreName(c);
+    const char* b = cn.c_str();
+    const ImVec2 ts = ImGui::CalcTextSize(b);
+    dl->AddText(ImVec2(p.x + labelW + c * cellW + (cellW - ts.x) * 0.5f, p.y + (hdrH - ts.y) * 0.5f), col(kDim), b);
+  }
+  for (int ri = 0; ri < kRows; ++ri) {
+    const float y0 = p.y + hdrH + ri * cellH;
+    if (ri % 2 == 0) dl->AddRectFilled(ImVec2(p.x, y0), ImVec2(p.x + totalW, y0 + cellH), col(ImVec4(1, 1, 1, 0.035f)), 4.0f);
+    dl->AddText(ImVec2(p.x + 6 * sc, y0 + (cellH - fh) * 0.5f), col(kDim), ellipsize(tr(rows[ri].label), labelW - 8 * sc).c_str());
+    for (int c = 0; c < cores; ++c) {
+      const CoreCellInfo ci = data_.coreCell(c, rows[ri].m);
+      const float x0 = p.x + labelW + c * cellW;
+      char val[24] = "";
+      if (rows[ri].m == CoreMetric::Temp) std::snprintf(val, sizeof val, "%.0f°", ci.value);
+      else std::snprintf(val, sizeof val, "%d", static_cast<int>(ci.value));
+      if (ci.state == Cell::NA) std::snprintf(val, sizeof val, "%s", tr(S::CellNA));
+      if (showVal) {
+        stateIcon(dl, ImVec2(x0 + cellW * 0.28f, y0 + cellH * 0.5f), r, ci.state);
+        ImGui::PushFont(g_fontMono);
+        dl->AddText(ImVec2(x0 + cellW * 0.28f + r + 5 * sc, y0 + (cellH - ImGui::GetFontSize()) * 0.5f),
+                    col(ci.state == Cell::NA ? kDim : kText), val);
+        ImGui::PopFont();
+      } else {
+        stateIcon(dl, ImVec2(x0 + cellW * 0.5f, y0 + cellH * 0.5f), r, ci.state);
+      }
+      // Tooltip (também funciona por toque): "Núcleo · Métrica: valor (estado)"
+      ImGui::SetCursorScreenPos(ImVec2(x0, y0));
+      ImGui::PushID(ri * 256 + c);
+      ImGui::InvisibleButton("##cell", ImVec2(cellW, cellH));
+      if (ImGui::IsItemHovered()) {
+        ImGui::BeginTooltip();
+        ImGui::TextColored(kText, "%s · %s", data_.coreName(c).c_str(), tr(rows[ri].label));
+        ImGui::TextColored(cellColor(ci.state), "%s", cellName(ci.state));
+        if (ci.state != Cell::NA) {
+          if (rows[ri].m == CoreMetric::Temp) monoText(kDim, "%.0f °C", ci.value);
+          else monoText(kDim, "%d", static_cast<int>(ci.value));
+        }
+        ImGui::EndTooltip();
+      }
+      ImGui::PopID();
+    }
+  }
+  ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + hdrH + kRows * cellH + 4 * sc));
+  ImGui::Dummy(ImVec2(totalW, 1));
+
+  // Legenda: forma + texto (acessível sem depender da cor)
+  const Cell states[] = {Cell::Ok, Cell::Warn, Cell::Fail, Cell::NA};
+  for (int i = 0; i < 4; ++i) {
+    if (i > 0) ImGui::SameLine(0, 14 * sc);
+    const ImVec2 q = ImGui::GetCursorScreenPos();
+    stateIcon(dl, ImVec2(q.x + 7 * sc, q.y + ImGui::GetTextLineHeight() * 0.5f), 6.5f * sc, states[i]);
+    ImGui::Dummy(ImVec2(17 * sc, ImGui::GetTextLineHeight()));
+    ImGui::SameLine(0, 2);
+    ImGui::TextColored(kDim, "%s", cellName(states[i]));
+  }
+}
+
+// ============================================================================
+// 2d. Event Log em cartões (versão compacta)
+// ============================================================================
+void UiMain::drawEventCards() {
+  const float sc = uiScale();
+  ImGui::TextColored(kText, "%s", tr(S::WheaAudit));
+  ImGui::SameLine();
+  ImGui::TextColored(kDim, "(%d)", static_cast<int>(data_.events.size()));
+  ImGui::SameLine();
+  ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX() + 8, ImGui::GetWindowWidth() - 150 * sc));
+  if (ImGui::SmallButton("CSV")) exportTable(false);
+  if (ImGui::GetTime() < toastUntil_) {
+    ImGui::TextColored(toastOk_ ? kGreen : kRed, "%s", tr(toastOk_ ? S::ExpSaved : S::ExpFailed));
+    ImGui::PushFont(g_fontMono);
+    ImGui::TextWrapped("%s", toast_.c_str());
+    ImGui::PopFont();
+  }
+
+  visibleRows_.clear();
+  for (int i = 0; i < static_cast<int>(data_.events.size()); ++i) {
+    const WheaEvent& e = data_.events[i];
+    if (matches(e.device, e.timestamp + " " + std::to_string(e.id) + " " + e.vendorDevice + " " + kindDesc(e.kind)))
+      visibleRows_.push_back(i);
+  }
+  std::stable_sort(visibleRows_.begin(), visibleRows_.end(),
+                   [&](int a, int b) { return data_.events[a].epoch > data_.events[b].epoch; });
+
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  int shown = 0;
+  for (int idx : visibleRows_) {
+    if (++shown > 40) break;  // protótipo: limita a lista rolável
+    const WheaEvent& e = data_.events[idx];
+    const bool sel = selectedEvent_ == e.uid;
+    ImGui::PushID(static_cast<int>(e.uid));
+    dl->ChannelsSplit(2);
+    dl->ChannelsSetCurrent(1);
+    ImGui::BeginGroup();
+    const float cardW = ImGui::GetContentRegionAvail().x;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    severityBadge(dl, ImVec2(p.x + 4 * sc, p.y + 3 * sc), e.sev, 66 * sc, 18 * sc);
+    ImGui::Dummy(ImVec2(70 * sc, 22 * sc));
+    ImGui::SameLine();
+    monoText(kText, "%s", relTime(e.epoch).c_str());
+    ImGui::SameLine(0, 10);
+    monoText(e.id == 17 ? kRed : kDim, "ID %d", e.id);
+    ImGui::Indent(4 * sc);
+    ImGui::TextUnformatted(e.device.c_str());
+    ImGui::PushStyleColor(ImGuiCol_Text, kDim);
+    ImGui::TextWrapped("-> %s", kindAction(e.kind));
+    ImGui::PopStyleColor();
+    if (sel) {
+      ImGui::Spacing();
+      ImGui::TextWrapped("%s", kindDesc(e.kind));
+      monoText(kDim, "%s  %s", e.timestamp.c_str(), e.bdf.c_str());
+    }
+    ImGui::Unindent(4 * sc);
+    ImGui::Dummy(ImVec2(cardW, 2));
+    ImGui::EndGroup();
+    const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+    dl->ChannelsSetCurrent(0);
+    dl->AddRectFilled(ImVec2(mn.x - 2, mn.y), ImVec2(mx.x + 2, mx.y), col(sel ? ImVec4(kCyan.x, kCyan.y, kCyan.z, 0.14f) : kBg, sel ? -1.0f : 0.5f), 5.0f);
+    dl->ChannelsMerge();
+    ImGui::SetCursorScreenPos(mn);
+    ImGui::SetNextItemAllowOverlap();
+    if (ImGui::InvisibleButton("##card", ImVec2(std::max(1.0f, mx.x - mn.x), std::max(1.0f, mx.y - mn.y))))
+      selectedEvent_ = sel ? 0 : e.uid;
+    ImGui::PopID();
+    ImGui::Dummy(ImVec2(0, 1));
+  }
 }
 
 // ============================================================================
@@ -386,6 +814,16 @@ void UiMain::drawKpis() {
 // ============================================================================
 void UiMain::drawTelemetry(float w, float h) {
   ImGui::BeginChild("##telemetry", ImVec2(w, h), true);
+  ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+  if (ImGui::CollapsingHeader(tr(S::MatrixTitle))) {
+    drawCoreMatrix(false);
+    ImGui::Spacing();
+  }
+  drawSensorSections(false);
+  ImGui::EndChild();
+}
+
+void UiMain::drawSensorSections(bool compact) {
   const struct { Group g; S title; } secs[] = {{Group::Cpu, S::SecCpu}, {Group::Gpu, S::SecGpu},
                                               {Group::Nvme, S::SecNvme}, {Group::Ram, S::SecRam}};
   bool any = false;
@@ -395,32 +833,22 @@ void UiMain::drawTelemetry(float w, float h) {
       if (sn.group == s.g && sn.valid() && matches(sn.name, sn.device)) { has = true; break; }
     if (!has) continue;
     any = true;
-    ImGui::SetNextItemOpen(true, ImGuiCond_Once);
-    if (ImGui::CollapsingHeader(tr(s.title))) drawSensorTable(s.g);
-  }
-  if (data_.sensorsSimulated()) {
-    ImGui::PushStyleColor(ImGuiCol_Text, kAmber);
-    ImGui::TextWrapped("%s", tr(S::SimulatedData));
-    ImGui::PopStyleColor();
-  }
-  if (!data_.cpuTempAvailable) {
-    ImGui::PushStyleColor(ImGuiCol_Text, kAmber);
-    ImGui::TextWrapped("%s", tr(S::NeedAdmin));
-    ImGui::PopStyleColor();
+    ImGui::SetNextItemOpen(!compact, ImGuiCond_Once);
+    if (ImGui::CollapsingHeader(tr(s.title))) drawSensorTable(s.g, compact);
   }
   if (!any) dimText(tr(S::NoMatches));
-  ImGui::EndChild();
 }
 
-void UiMain::drawSensorTable(Group g) {
+void UiMain::drawSensorTable(Group g, bool compact) {
   const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp |
-                             ImGuiTableFlags_PadOuterX;
-  if (!ImGui::BeginTable(("##sens" + std::to_string(static_cast<int>(g))).c_str(), 6, tf)) return;
+                             ImGuiTableFlags_PadOuterX | ImGuiTableFlags_Hideable;
+  if (!ImGui::BeginTable(((compact ? "##sensc" : "##sens") + std::to_string(static_cast<int>(g))).c_str(), 6, tf)) return;
+  const ImGuiTableColumnFlags hid = compact ? ImGuiTableColumnFlags_DefaultHide : 0;
   ImGui::TableSetupColumn(tr(S::Sensor), ImGuiTableColumnFlags_WidthStretch, 2.6f);
   ImGui::TableSetupColumn(tr(S::Current), ImGuiTableColumnFlags_WidthStretch, 1.3f);
-  ImGui::TableSetupColumn(tr(S::Min), ImGuiTableColumnFlags_WidthStretch, 1.0f);
-  ImGui::TableSetupColumn(tr(S::Avg), ImGuiTableColumnFlags_WidthStretch, 1.0f);
-  ImGui::TableSetupColumn(tr(S::Max), ImGuiTableColumnFlags_WidthStretch, 1.0f);
+  ImGui::TableSetupColumn(tr(S::Min), ImGuiTableColumnFlags_WidthStretch | hid, 1.0f);
+  ImGui::TableSetupColumn(tr(S::Avg), ImGuiTableColumnFlags_WidthStretch | hid, 1.0f);
+  ImGui::TableSetupColumn(tr(S::Max), ImGuiTableColumnFlags_WidthStretch | hid, 1.0f);
   ImGui::TableSetupColumn(tr(S::Trend24h), ImGuiTableColumnFlags_WidthStretch, 3.2f);
   ImGui::TableHeadersRow();
 
@@ -500,29 +928,27 @@ void UiMain::drawEvents(float w, float h) {
   ImGui::TextColored(kText, "%s", tr(S::WheaAudit));
   ImGui::SameLine();
   ImGui::TextColored(kDim, "(%d)", static_cast<int>(data_.events.size()));
-  ImGui::SameLine(0, 18);
-  const bool expList = ImGui::SmallButton(tr(S::ExpList));
   ImGui::SameLine();
-  const bool expFull = ImGui::SmallButton(tr(S::ExpListDecoded));
-  if (data_.eventsSimulated()) {
-    ImGui::PushStyleColor(ImGuiCol_Text, kAmber);
-    ImGui::TextWrapped("%s", tr(S::SimulatedData));
-    ImGui::PopStyleColor();
-  }
-  if (!auditMsg_.empty()) {
-    ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-    ImGui::TextWrapped("%s", auditMsg_.c_str());
-    ImGui::PopStyleColor();
+  ImGui::SameLine(0, 18);
+  if (ImGui::SmallButton(tr(S::ExpList))) exportTable(false);
+  ImGui::SameLine();
+  if (ImGui::SmallButton(tr(S::ExpListDecoded))) exportTable(true);
+  if (ImGui::GetTime() < toastUntil_) {
+    ImGui::TextColored(toastOk_ ? kGreen : kRed, "%s", tr(toastOk_ ? S::ExpSaved : S::ExpFailed));
+    ImGui::SameLine();
+    ImGui::PushFont(g_fontMono);
+    ImGui::TextColored(kDim, "%s", toast_.c_str());
+    ImGui::PopFont();
   }
 
   const ImGuiTableFlags tf = ImGuiTableFlags_Sortable | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY |
                              ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingFixedFit;
   if (ImGui::BeginTable("##evt", 4, tf)) {
     ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableSetupColumn(tr(S::Severity), ImGuiTableColumnFlags_WidthFixed, 74, 0);
-    ImGui::TableSetupColumn(tr(S::Timestamp), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort |
-                                                  ImGuiTableColumnFlags_PreferSortDescending, 128, 1);
-    ImGui::TableSetupColumn(tr(S::EventId), ImGuiTableColumnFlags_WidthFixed, 52, 2);
+    ImGui::TableSetupColumn(tr(S::Severity), ImGuiTableColumnFlags_WidthFixed, 74 * uiScale(), 0);
+    ImGui::TableSetupColumn(tr(S::When), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort |
+                                             ImGuiTableColumnFlags_PreferSortDescending, 92 * uiScale(), 1);
+    ImGui::TableSetupColumn(tr(S::EventId), ImGuiTableColumnFlags_WidthFixed, 52 * uiScale(), 2);
     ImGui::TableSetupColumn(tr(S::Device), ImGuiTableColumnFlags_WidthStretch, 0, 3);
     ImGui::TableHeadersRow();
 
@@ -550,39 +976,43 @@ void UiMain::drawEvents(float w, float h) {
       });
     }
 
+    visibleRows_ = rows;
     ImGuiListClipper clipper;
     clipper.Begin(static_cast<int>(rows.size()));
     while (clipper.Step()) {
       for (int r = clipper.DisplayStart; r < clipper.DisplayEnd; ++r) {
         const WheaEvent& e = data_.events[rows[r]];
         ImGui::PushID(static_cast<int>(e.uid));
-        ImGui::TableNextRow(0, 24);
+        const float rowH = 44.0f * uiScale();
+        ImGui::TableNextRow(0, rowH);
         ImGui::TableSetColumnIndex(0);
         ImVec2 p = ImGui::GetCursorScreenPos();
         if (ImGui::Selectable("##sel", selectedEvent_ == e.uid,
-                              ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap, ImVec2(0, 22)))
+                              ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap, ImVec2(0, rowH - 4)))
           selectedEvent_ = e.uid;
-        severityBadge(ImGui::GetWindowDrawList(), ImVec2(p.x + 2, p.y + 2), e.sev, 66, 18);
+        const bool rowHover = ImGui::IsItemHovered();
+        severityBadge(ImGui::GetWindowDrawList(), ImVec2(p.x + 2, p.y + 2), e.sev, 66 * uiScale(), 18 * uiScale());
         ImGui::TableSetColumnIndex(1);
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2);
-        monoText(kText, "%s", e.timestamp.c_str());
+        monoText(kText, "%s", relTime(e.epoch).c_str());  // horário relativo; absoluto no tooltip
         ImGui::TableSetColumnIndex(2);
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2);
         monoText(e.id == 17 ? kRed : kText, "%d", e.id);
         ImGui::TableSetColumnIndex(3);
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2);
-        ImGui::TextUnformatted(e.device.c_str());
+        const float colW = ImGui::GetContentRegionAvail().x;
+        ImGui::TextUnformatted(ellipsize(e.device, colW).c_str());
+        ImGui::TextColored(kDim, "-> %s", ellipsize(kindAction(e.kind), colW - 22).c_str());
+        if (rowHover) {
+          ImGui::BeginTooltip();
+          monoText(kDim, "%s", e.timestamp.c_str());
+          ImGui::TextColored(kText, "%s: %s", tr(S::SuggestAction), kindAction(e.kind));
+          ImGui::EndTooltip();
+        }
         ImGui::PopID();
       }
     }
     ImGui::EndTable();
-
-    if (expList || expFull) {  // o que está na tabela: mesmo filtro e mesma ordem
-      std::vector<const WheaEvent*> out;
-      for (int i : rows) out.push_back(&data_.events[i]);
-      const std::string path = ExportAuditCsv(out, expFull, data_.settings, data_.eventsSimulated());
-      auditMsg_ = path.empty() ? tr(S::ExpFailed) : tr(S::ExpSaved) + (" " + path);
-    }
   }
   ImGui::EndChild();
 }
@@ -590,22 +1020,9 @@ void UiMain::drawEvents(float w, float h) {
 void UiMain::drawEventDetails(float h) {
   ImGui::BeginChild("##details", ImVec2(0, h), true);
   ImGui::TextColored(kText, "%s", tr(S::Decoder));
+  ImGui::Separator();
   const WheaEvent* ev = nullptr;
   for (auto& e : data_.events) if (e.uid == selectedEvent_) { ev = &e; break; }
-  if (ev) {
-    ImGui::SameLine(0, 18);
-    if (ImGui::SmallButton(tr(S::ExpEvent))) {
-      const std::string path = ExportEventTxt(*ev, data_.settings, data_.eventsSimulated());
-      eventMsg_ = path.empty() ? tr(S::ExpFailed) : tr(S::ExpSaved) + (" " + path);
-      eventMsgUid_ = ev->uid;
-    }
-    if (eventMsgUid_ == ev->uid) {
-      ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-      ImGui::TextWrapped("%s", eventMsg_.c_str());
-      ImGui::PopStyleColor();
-    }
-  }
-  ImGui::Separator();
   if (!ev) {
     ImGui::Spacing();
     ImGui::TextWrapped("%s", tr(S::NoSelection));
@@ -619,8 +1036,8 @@ void UiMain::drawEventDetails(float h) {
     ImGui::Unindent(8);
   };
   ImVec2 p = ImGui::GetCursorScreenPos();
-  severityBadge(ImGui::GetWindowDrawList(), p, ev->sev, 66, 18);
-  ImGui::Dummy(ImVec2(66, 18));
+  severityBadge(ImGui::GetWindowDrawList(), p, ev->sev, 66 * uiScale(), 18 * uiScale());
+  ImGui::Dummy(ImVec2(66 * uiScale(), 18 * uiScale()));
   ImGui::SameLine();
   monoText(kDim, "ID %d  ·  %s", ev->id, ev->timestamp.c_str());
 
@@ -629,6 +1046,7 @@ void UiMain::drawEventDetails(float h) {
   field(S::VendorDevice, [&] { monoText(kCyan, "%s", ev->vendorDevice.c_str()); });
   field(S::Description, [&] { ImGui::TextWrapped("%s", kindDesc(ev->kind)); });
   if (!ev->detail.empty()) field(S::AerDetail, [&] { ImGui::TextWrapped("%s", ev->detail.c_str()); });
+  field(S::SuggestAction, [&] { ImGui::TextColored(kAmber, "%s", kindAction(ev->kind)); });
   field(S::AlertStatus, [&] {
     auto chan = [&](const char* name, bool enabled, bool sent) {
       ImGui::TextUnformatted(name);
@@ -647,14 +1065,43 @@ void UiMain::drawEventDetails(float h) {
     ImGui::PopStyleColor();
     ImGui::PopFont();
     if (ImGui::SmallButton(tr(S::Copy))) ImGui::SetClipboardText(ev->hash.c_str());
+    ImGui::SameLine();
+    if (ImGui::SmallButton(tr(S::ExpEvent))) exportEvent(*ev);
   });
   ImGui::EndChild();
+}
+
+
+// ============================================================================
+// Exportação da auditoria WHEA
+// ============================================================================
+void UiMain::setToast(const std::string& path, bool ok) {
+  toast_ = path;
+  toastOk_ = ok;
+  toastUntil_ = ImGui::GetTime() + 8.0;
+}
+
+// Exporta os eventos que passam pelo filtro, do mais novo ao mais antigo (ou na ordem da tabela).
+void UiMain::exportTable(bool withDecoding) {
+  std::vector<const WheaEvent*> out;
+  if (visibleRows_.empty())
+    for (const auto& e : data_.events) out.push_back(&e);
+  else
+    for (int i : visibleRows_)
+      if (i < static_cast<int>(data_.events.size())) out.push_back(&data_.events[i]);
+  const std::string path = ExportAuditCsv(out, withDecoding, data_.settings, data_.eventsSimulated());
+  setToast(path, !path.empty());
+}
+
+void UiMain::exportEvent(const WheaEvent& e) {
+  const std::string path = ExportEventTxt(e, data_.settings, data_.eventsSimulated());
+  setToast(path, !path.empty());
 }
 
 // ============================================================================
 // 4. Footer
 // ============================================================================
-void UiMain::drawFooter() {
+void UiMain::drawFooter(bool compact) {
   ImGui::BeginChild("##footer", ImVec2(0, 30), true, ImGuiWindowFlags_NoScrollbar);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   ImGui::SetCursorPosY(5);
@@ -665,7 +1112,38 @@ void UiMain::drawFooter() {
     ImGui::SameLine(0, 2);
   };
   const auto& st = data_.settings;
-  const bool rec = false;  // gravação CSV ainda não existe no protótipo
+  const bool rec = st.csvRecording && data_.monitoring;
+  // "Atualizado HH:MM:SS · próxima em N s" (ou "Pausado")
+  auto updateInfo = [&](bool rightAlign) {
+    char tb[16];
+    std::time_t t = static_cast<std::time_t>(data_.lastUpdateEpoch);
+    std::tm tmv{};
+#ifdef _WIN32
+    localtime_s(&tmv, &t);
+#else
+    localtime_r(&t, &tmv);
+#endif
+    std::strftime(tb, sizeof tb, "%H:%M:%S", &tmv);
+    char nx[48];
+    const float nxt = data_.nextUpdateInSec();
+    if (nxt < 0) std::snprintf(nx, sizeof nx, "%s", tr(S::Paused));
+    else std::snprintf(nx, sizeof nx, "%s %d s", tr(S::NextIn), static_cast<int>(std::ceil(nxt)));
+    char full[96];
+    std::snprintf(full, sizeof full, "%s %s · %s", tr(S::Updated), tb, nx);
+    if (rightAlign) {
+      ImGui::PushFont(g_fontMono);
+      const float w = ImGui::CalcTextSize(full).x;
+      ImGui::PopFont();
+      ImGui::SameLine();
+      ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX() + 16, ImGui::GetWindowWidth() - w - 14));
+    }
+    monoText(nxt < 0 ? kAmber : kDim, "%s", full);
+  };
+  if (compact) {
+    updateInfo(false);
+    ImGui::EndChild();
+    return;
+  }
   dot(rec);
   ImGui::TextColored(rec ? kText : kDim, "%s", tr(rec ? S::CsvRec : S::CsvIdle));
   ImGui::SameLine(0, 22);
@@ -684,79 +1162,25 @@ void UiMain::drawFooter() {
   ImGui::TextColored(kDim, "%s:", tr(S::SelfUsage));
   ImGui::SameLine(0, 6);
   monoText(kText, "CPU %.1f%%  RAM %.0f MB", data_.selfCpuPct, data_.selfRamMB);
+  updateInfo(true);
   ImGui::EndChild();
 }
 
 // ============================================================================
 // Modais
 // ============================================================================
-void UiMain::drawModals(float dt) {
-  if (openExport_) { ImGui::OpenPopup("##export"); openExport_ = false; }
+void UiMain::drawModals(float) {
   if (openSettings_) { ImGui::OpenPopup("##settings"); openSettings_ = false; }
   if (openDetail_) { ImGui::OpenPopup("##sensor"); openDetail_ = false; }
-  drawExportModal(dt);
   drawSettingsModal();
   drawSensorDetailModal();
-}
-
-void UiMain::drawExportModal(float dt) {
-  const ImGuiViewport* vp = ImGui::GetMainViewport();
-  ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(560, 0));
-  bool open = true;
-  if (!ImGui::BeginPopupModal("##export", &open, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize)) return;
-  ImGui::PushFont(g_fontBig); ImGui::SetWindowFontScale(0.75f);
-  ImGui::TextColored(kText, "%s", tr(S::ExportTitle));
-  ImGui::SetWindowFontScale(1.0f); ImGui::PopFont();
-  dimText(tr(S::ExportIntro));
-  ImGui::Separator();
-  ImGui::BeginDisabled(exportRunning_);
-  ImGui::Checkbox(tr(S::ExportHtml), &expHtml_);
-  ImGui::Checkbox(tr(S::ExportZip), &expZip_);
-  ImGui::Checkbox(tr(S::ExportCsv), &expCsv_);
-  ImGui::EndDisabled();
-  ImGui::Spacing();
-
-  if (exportRunning_) {
-    exportProgress_ += dt * 0.45f;
-    if (exportProgress_ >= 1.0f) {
-      exportProgress_ = 1.0f; exportRunning_ = false; exportDone_ = true;
-      std::time_t t = std::time(nullptr); std::tm tmv{};
-#ifdef _WIN32
-      localtime_s(&tmv, &t);
-#else
-      localtime_r(&t, &tmv);
-#endif
-      char b[32]; std::strftime(b, sizeof b, "%Y%m%d_%H%M%S", &tmv);
-      exportStamp_ = b;
-      exportSeal_ = "-";
-    }
-  }
-  if (exportRunning_ || exportDone_) styledBar(exportProgress_, exportDone_ ? kGreen : kCyan, 10);
-  if (exportDone_) {
-    ImGui::TextColored(kGreen, "%s", tr(S::ExportDone));
-    if (expHtml_) monoText(kText, "WheaSentinel_Report_%s.html", exportStamp_.c_str());
-    if (expZip_)  monoText(kText, "WheaSentinel_Evidence_%s.zip", exportStamp_.c_str());
-    if (expCsv_)  monoText(kText, "WheaSentinel_Telemetry_%s.csv", exportStamp_.c_str());
-    ImGui::Spacing();
-    dimText(tr(S::ExportSeal));
-    ImGui::PushFont(g_fontMono); ImGui::TextWrapped("%s", exportSeal_.c_str()); ImGui::PopFont();
-  }
-  ImGui::Spacing();
-  ImGui::BeginDisabled(exportRunning_ || (!expHtml_ && !expZip_ && !expCsv_));
-  if (ImGui::Button(exportRunning_ ? tr(S::ExportBusy) : tr(S::ExportRun), ImVec2(120, 0))) {
-    exportRunning_ = true; exportDone_ = false; exportProgress_ = 0;
-  }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  if (ImGui::Button(tr(S::Close), ImVec2(100, 0)) || !open) ImGui::CloseCurrentPopup();
-  ImGui::EndPopup();
 }
 
 void UiMain::drawSettingsModal() {
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(580, 0));
+  ImGui::SetNextWindowSize(ImVec2(std::min(580.0f, vp->WorkSize.x - 16), 0));
+  ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, vp->WorkSize.y - 16));  // rola em janelas baixas
   bool open = true;
   if (!ImGui::BeginPopupModal("##settings", &open, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize)) return;
   Settings& s = data_.settings;
@@ -768,14 +1192,18 @@ void UiMain::drawSettingsModal() {
   ImGui::TextColored(kCyan, "%s", tr(S::SetAlerts));
   ImGui::Checkbox(tr(S::SetBeep), &s.beep);
   ImGui::Checkbox(tr(S::SetBalloon), &s.trayBalloon);
+  ImGui::BeginDisabled();  // ainda não implementado
   ImGui::Checkbox(tr(S::SetWebhook), &s.webhook);
+  ImGui::EndDisabled();
   ImGui::BeginDisabled(!s.webhook);
   ImGui::SetNextItemWidth(-1);
   ImGui::InputTextWithHint("##url", tr(S::SetUrl), s.webhookUrl, sizeof s.webhookUrl);
   ImGui::EndDisabled();
+  ImGui::BeginDisabled();
   ImGui::Checkbox(tr(S::SetSyslog), &s.syslog);
+  ImGui::EndDisabled();
   ImGui::BeginDisabled(!s.syslog);
-  ImGui::SetNextItemWidth(300);
+  ImGui::SetNextItemWidth(std::max(100.0f, ImGui::GetContentRegionAvail().x - 190.0f));
   ImGui::InputTextWithHint("##host", tr(S::SetHost), s.syslogHost, sizeof s.syslogHost);
   ImGui::SameLine();
   ImGui::SetNextItemWidth(110);
@@ -788,14 +1216,15 @@ void UiMain::drawSettingsModal() {
   auto row = [&](S name, float* warn, float* crit, float lo, float hi) {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(tr(name));
-    ImGui::SameLine(80);
-    ImGui::SetNextItemWidth(190);
+    ImGui::SameLine(70);
+    const float sw = std::max(70.0f, (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f);
+    ImGui::SetNextItemWidth(sw);
     char id1[16], id2[16];
     std::snprintf(id1, sizeof id1, "##w%d", static_cast<int>(name));
     std::snprintf(id2, sizeof id2, "##c%d", static_cast<int>(name));
     ImGui::SliderFloat(id1, warn, lo, hi, (std::string(tr(S::SetWarn)) + " %.0f°C").c_str());
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(190);
+    ImGui::SetNextItemWidth(-1);
     ImGui::SliderFloat(id2, crit, lo, hi, (std::string(tr(S::SetCrit)) + " %.0f°C").c_str());
     if (*crit < *warn) *crit = *warn;
   };
@@ -816,7 +1245,9 @@ void UiMain::drawSettingsModal() {
     }
     ImGui::EndCombo();
   }
+  ImGui::BeginDisabled();
   ImGui::Checkbox(tr(S::SetCsv), &s.csvRecording);
+  ImGui::EndDisabled();
   ImGui::Checkbox(tr(S::SetToTray), &s.minimizeToTray);
   ImGui::Spacing();
   if (ImGui::Button(tr(S::Close), ImVec2(110, 0)) || !open) ImGui::CloseCurrentPopup();
@@ -827,13 +1258,15 @@ void UiMain::drawSettingsModal() {
 void UiMain::drawSensorDetailModal() {
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(std::min(980.0f, vp->WorkSize.x - 60), std::min(600.0f, vp->WorkSize.y - 60)));
+  ImGui::SetNextWindowSize(ImVec2(std::min(980.0f, vp->WorkSize.x - 16), std::min(600.0f, vp->WorkSize.y - 16)));
   bool open = true;
   if (!ImGui::BeginPopupModal("##sensor", &open, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize)) return;
   if (detailSensor_ < 0 || detailSensor_ >= static_cast<int>(data_.sensors.size())) {
     ImGui::CloseCurrentPopup(); ImGui::EndPopup(); return;
   }
   const Sensor& s = data_.sensors[detailSensor_];
+  const int n = static_cast<int>(s.hist.size());
+  if (n == 0) { ImGui::CloseCurrentPopup(); ImGui::EndPopup(); return; }
   float warn, crit;
   data_.thresholdsFor(s, warn, crit);
 
@@ -849,7 +1282,6 @@ void UiMain::drawSensorDetailModal() {
            tr(S::Max), s.decimals, s.mx);
 
   static float xs[kHistN];
-  const int n = static_cast<int>(s.hist.size());
   for (int i = 0; i < n; ++i) xs[i] = (i - (n - 1)) / 60.0f;
   const float pad = std::max(1.0f, (s.mx - s.mn) * 0.2f);
 
@@ -861,7 +1293,7 @@ void UiMain::drawSensorDetailModal() {
   for (int i : idx) {
     if (peaks.size() >= 3) break;
     bool far = true;
-    for (int p : peaks) if (std::abs(p - i) < 60) far = false;
+    for (int p : peaks) if (std::abs(p - i) < 12) far = false;
     if (far) peaks.push_back(i);
   }
 
@@ -889,7 +1321,7 @@ void UiMain::drawSensorDetailModal() {
     }
     if (ImPlot::IsPlotHovered()) {  // inspeção por cursor
       ImPlotPoint m = ImPlot::GetPlotMousePos();
-      int k = std::clamp(static_cast<int>(std::lround(m.x * 60.0)) + n - 1, 0, n - 1);
+      int k = std::clamp(static_cast<int>(std::lround(m.x * 60.0 + n - 1)), 0, n - 1);
       ImGui::BeginTooltip();
       monoText(kText, "%.1f min  →  %.*f %s", xs[k], s.decimals, s.hist[k], s.unit);
       ImGui::EndTooltip();

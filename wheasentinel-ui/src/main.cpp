@@ -107,7 +107,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       if (wp != SIZE_MINIMIZED) g_dx.resize(LOWORD(lp), HIWORD(lp));
       return 0;
     case WM_GETMINMAXINFO:
-      reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {1180, 720};
+      reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {360, 520};
       return 0;
     case WM_SYSCOMMAND:
       if ((wp & 0xFFF0) == SC_KEYMENU) return 0;  // desativa o menu ALT

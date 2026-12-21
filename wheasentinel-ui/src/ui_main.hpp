@@ -27,30 +27,39 @@ class UiMain {
 
  private:
   void drawHeader();
-  void drawKpis();
+  void drawHeaderCompact();
+  // Painel de status (protótipo, dados mock): faixa global, KPIs, matriz por núcleo, Event Log
+  void drawStatusBanner(bool compact);
+  void drawKpiRow(bool compact);
+  void drawCoreMatrix(bool compact);
+  void drawEventCards();
+  void drawLayoutWide();
+  void drawLayoutCompact();
   void drawTelemetry(float w, float h);
-  void drawSensorTable(Group g);
+  void drawSensorSections(bool compact);
+  void drawSensorTable(Group g, bool compact);
   void drawEvents(float w, float h);
   void drawEventDetails(float h);
-  void drawFooter();
+  void drawFooter(bool compact);
   void drawModals(float dt);
-  void drawExportModal(float dt);
   void drawSettingsModal();
   void drawSensorDetailModal();
+  // Exportação da auditoria WHEA (tabela filtrada/ordenada) e do evento selecionado
+  void exportTable(bool withDecoding);
+  void exportEvent(const WheaEvent& e);
+  void setToast(const std::string& path, bool ok);
   bool matches(const std::string& haystackA, const std::string& haystackB = {}) const;
 
   Telemetry& data_;
   char filter_[96] = "";
   uint64_t selectedEvent_ = 0;
   int detailSensor_ = -1;
-  std::string auditMsg_, eventMsg_;  // resultado da última exportação
-  uint64_t eventMsgUid_ = 0;
-  bool openDetail_ = false, openExport_ = false, openSettings_ = false;
-  // Estado da simulação de exportação
-  bool exportRunning_ = false, exportDone_ = false;
-  float exportProgress_ = 0;
-  bool expHtml_ = true, expZip_ = true, expCsv_ = true;
-  std::string exportStamp_, exportSeal_;
+  int healthOverride_ = -1;  // -1 = automático; 0..2 = força Saudável/Atenção/Crítico (apenas demonstração)
+  bool openDetail_ = false, openSettings_ = false;
+  std::vector<int> visibleRows_;  // linhas da tabela WHEA (filtradas e ordenadas), índices em data_.events
+  std::string toast_;
+  double toastUntil_ = 0;
+  bool toastOk_ = true;
 };
 
 }  // namespace ws
