@@ -163,7 +163,8 @@ void OsdOverlay::paint(HDC dc, int w, int h) {
   swprintf(b, 96, L"%.1f / %.0f GB", s[data_->iRamUsed].cur, data_->totalRamGB);
   line(104, L"RAM", b, fg);
   const int w17 = data_->countWhea17(), thr = data_->countThrottle();
-  swprintf(b, 96, L"WHEA17: %d   THR: %d", w17, thr);
+  if (thr < 0) swprintf(b, 96, L"WHEA17: %d   THR: --", w17);  // -1 = sem leitura (sem administrador)
+  else swprintf(b, 96, L"WHEA17: %d   THR: %d", w17, thr);
   text(fontMono_, w17 > 0 ? RGB(0xF8, 0x51, 0x49) : RGB(0x2E, 0xA0, 0x43), 16, 128, b);
   text(fontUi_, dim, 16, 148, widen(tr(S::OsdRightClick)));
 }
