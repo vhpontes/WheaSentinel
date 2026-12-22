@@ -21,6 +21,7 @@
 #include "export.hpp"
 #include "i18n.hpp"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "implot.h"
 
 namespace ws {
@@ -85,6 +86,32 @@ void openFolder(const std::string& dir) {
   const auto d = std::filesystem::u8path(dir);
   std::filesystem::create_directories(d, ec);  // abre mesmo que ainda não exista
   ShellExecuteW(nullptr, L"open", toWide(dir).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+// ---- Fechar modais: ESC, clique fora e botão X -------------------------------------------------
+// Chamar logo depois de BeginPopupModal. Ignora o quadro em que o modal abre (o clique que o abriu)
+// e qualquer quadro com outro popup aberto (lista de combo, menu do gráfico).
+bool modalDismissRequested() {
+  if (ImGui::IsWindowAppearing()) return false;
+  if (ImGui::GetCurrentContext()->OpenPopupStack.Size != 1) return false;
+  if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive()) return true;
+  if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+    const ImVec2 p = ImGui::GetWindowPos(), sz = ImGui::GetWindowSize();
+    if (!ImGui::IsMouseHoveringRect(p, ImVec2(p.x + sz.x, p.y + sz.y), false)) return true;
+  }
+  return false;
+}
+
+// Botão X no canto superior direito do modal (sem mexer no fluxo do conteúdo). true = clicado.
+bool modalCloseX() {
+  const ImVec2 keep = ImGui::GetCursorPos();
+  const float w = 28.0f;
+  ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - w - ImGui::GetStyle().WindowPadding.x * 0.5f, 4.0f));
+  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+  const bool hit = ImGui::Button("X##modalClose", ImVec2(w, 24.0f));
+  ImGui::PopStyleColor();
+  ImGui::SetCursorPos(keep);
+  return hit;
 }
 
 ImFont* g_fontUi = nullptr;
@@ -1332,9 +1359,11 @@ void UiMain::drawSettingsModal() {
   bool open = true;
   if (!ImGui::BeginPopupModal("##settings", &open, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize)) return;
   Settings& s = data_.settings;
+  if (modalDismissRequested()) open = false;  // ESC ou clique fora (o Fechar abaixo grava e fecha)
   ImGui::PushFont(g_fontBig); ImGui::SetWindowFontScale(0.75f);
   ImGui::TextColored(kText, "%s", tr(S::SetTitle));
   ImGui::SetWindowFontScale(1.0f); ImGui::PopFont();
+  if (modalCloseX()) open = false;
   ImGui::Separator();
 
   ImGui::TextColored(kCyan, "%s", tr(S::SetAlerts));
@@ -1456,6 +1485,7 @@ void UiMain::drawSensorDetailModal() {
   ImGui::SetNextWindowSize(ImVec2(std::min(980.0f, vp->WorkSize.x - 16), std::min(600.0f, vp->WorkSize.y - 16)));
   bool open = true;
   if (!ImGui::BeginPopupModal("##sensor", &open, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize)) return;
+  if (modalDismissRequested()) { ImGui::CloseCurrentPopup(); ImGui::EndPopup(); return; }
   if (detailSensor_ < 0 || detailSensor_ >= static_cast<int>(data_.sensors.size())) {
     ImGui::CloseCurrentPopup(); ImGui::EndPopup(); return;
   }
@@ -1468,6 +1498,7 @@ void UiMain::drawSensorDetailModal() {
   ImGui::PushFont(g_fontBig); ImGui::SetWindowFontScale(0.75f);
   ImGui::TextColored(kText, "%s · %s", s.device.c_str(), s.name.c_str());
   ImGui::SetWindowFontScale(1.0f); ImGui::PopFont();
+  if (modalCloseX()) { ImGui::CloseCurrentPopup(); ImGui::EndPopup(); return; }
   ImGui::TextColored(kDim, "%s — %s", tr(S::Detail24h), tr(S::DetailHint));
   ImGui::SameLine(ImGui::GetWindowWidth() - 120);
   if (ImGui::Button(tr(S::Close), ImVec2(100, 0)) || !open) { ImGui::CloseCurrentPopup(); }
@@ -1477,10 +1508,11 @@ void UiMain::drawSensorDetailModal() {
            tr(S::Max), s.decimals, s.mx);
 
   static float xs[kHistN];
-  for (int i = 0; i < n; ++i) xs[i] = (i - (n - 1)) * (kBucketSec / 60.0f);
+  for (int i = 0; i < n; ++i) xs[i] = (i - (n - 1)) * (kBucketSec / 3600.0f);  // eixo X em horas (0 = agora)
   const float pad = std::max(1.0f, (s.mx - s.mn) * 0.2f);
 
-  // Picos locais: os 3 maiores separados por >= 12 amostras (1h)
+  // Picos locais: os 3 maiores, separados por pelo menos 2 h para os rótulos não se sobreporem
+  constexpr int kPeakGap = 2 * 3600 / kBucketSec;
   std::vector<int> idx(n);
   std::iota(idx.begin(), idx.end(), 0);
   idx.erase(std::remove_if(idx.begin(), idx.end(), [&](int i) { return std::isnan(s.hist[i]); }), idx.end());
@@ -1489,16 +1521,19 @@ void UiMain::drawSensorDetailModal() {
   for (int i : idx) {
     if (peaks.size() >= 3) break;
     bool isFar = true;
-    for (int p : peaks) if (std::abs(p - i) < 12) isFar = false;
+    for (int p : peaks) if (std::abs(p - i) < kPeakGap) isFar = false;
     if (isFar) peaks.push_back(i);
   }
 
+  // O ImPlot guarda os limites por ID: um ID por sensor evita herdar o eixo Y do gráfico anterior.
+  ImGui::PushID(detailSensor_);
+  const double spanH = std::max(1.0 / 6.0, n * (kBucketSec / 3600.0));
   if (ImPlot::BeginPlot("##big", ImVec2(-1, -1), ImPlotFlags_Crosshairs | ImPlotFlags_NoLegend)) {
     ImPlot::SetupAxes(tr(S::HoursAgo), s.unit);
-    ImPlot::SetupAxisLimits(ImAxis_X1, -std::max(10.0, n * (kBucketSec / 60.0)), 0, ImPlotCond_Once);
+    ImPlot::SetupAxisLimits(ImAxis_X1, -spanH, 0, ImPlotCond_Once);
     ImPlot::SetupAxisLimits(ImAxis_Y1, s.mn - pad, s.mx + pad, ImPlotCond_Once);
-    ImPlot::SetupAxisLimitsConstraints(ImAxis_X1, -std::max(10.0, n * (kBucketSec / 60.0)), 0);
-    ImPlot::SetupAxisFormat(ImAxis_X1, "%g min");
+    ImPlot::SetupAxisLimitsConstraints(ImAxis_X1, -spanH, 0);
+    ImPlot::SetupAxisFormat(ImAxis_X1, "%g h");
     const ImVec4 lc = kCyan;
     ImPlot::SetNextFillStyle(lc, 0.15f);
     ImPlot::PlotShaded("##fill", xs, s.hist.data(), n, s.mn - pad);
@@ -1517,13 +1552,14 @@ void UiMain::drawSensorDetailModal() {
     }
     if (ImPlot::IsPlotHovered()) {  // inspeção por cursor
       ImPlotPoint m = ImPlot::GetPlotMousePos();
-      int k = std::clamp(static_cast<int>(std::lround(m.x * 60.0 / kBucketSec + n - 1)), 0, n - 1);
+      int k = std::clamp(static_cast<int>(std::lround(m.x * 3600.0 / kBucketSec + n - 1)), 0, n - 1);
       ImGui::BeginTooltip();
-      monoText(kText, "%.1f min  →  %.*f %s", xs[k], s.decimals, s.hist[k], s.unit);
+      monoText(kText, "%.2f h  →  %.*f %s", xs[k], s.decimals, s.hist[k], s.unit);
       ImGui::EndTooltip();
     }
     ImPlot::EndPlot();
   }
+  ImGui::PopID();
   ImGui::EndPopup();
 }
 

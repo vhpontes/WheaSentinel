@@ -132,7 +132,7 @@ inline const char* langLabel(Lang l) {
   X(Detail24h, "Histórico de 24h", "24h history", "Historial de 24h", "Historique 24h", "24-h-Verlauf", "24小时历史", "24時間の履歴", "История за 24 ч") \
   X(DetailHint, "Scroll = zoom · Arrastar = mover · Duplo clique = ajustar", "Scroll = zoom · Drag = pan · Double-click = fit", "Rueda = zoom · Arrastrar = mover · Doble clic = ajustar", "Molette = zoom · Glisser = déplacer · Double-clic = ajuster", "Mausrad = Zoom · Ziehen = Verschieben · Doppelklick = Anpassen", "滚轮 = 缩放 · 拖动 = 平移 · 双击 = 适应", "ホイール = ズーム · ドラッグ = 移動 · ダブルクリック = 全体表示", "Колесо = масштаб · Перетаскивание = сдвиг · Двойной щелчок = по размеру") \
   X(Peaks, "Picos", "Peaks", "Picos", "Pics", "Spitzen", "峰值", "ピーク", "Пики") \
-  X(HoursAgo, "minutos atrás", "minutes ago", "minutos atrás", "minutes", "Minuten her", "分钟前", "分前", "мин назад") \
+  X(HoursAgo, "horas atrás", "hours ago", "horas atrás", "heures", "Stunden her", "小时前", "時間前", "ч назад") \
   X(ThresholdWarn, "Atenção", "Warning", "Aviso", "Alerte", "Warnung", "警告", "警告", "Предупреждение") \
   X(ThresholdCrit, "Crítico", "Critical", "Crítico", "Critique", "Kritisch", "严重", "重大", "Критический") \
   X(TrayShow, "Abrir WheaSentinel", "Open WheaSentinel", "Abrir WheaSentinel", "Ouvrir WheaSentinel", "WheaSentinel öffnen", "打开 WheaSentinel", "WheaSentinel を開く", "Открыть WheaSentinel") \
