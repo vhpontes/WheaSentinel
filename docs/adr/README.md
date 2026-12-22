@@ -20,3 +20,4 @@ This directory documents the core architectural decisions behind **WheaSentinel*
 | [ADR-014](ADR-014-compliance-evidence-bundle.md) | Compliance Evidence Bundle as a Self-Hashed Stored ZIP | Accepted |
 | [ADR-015](ADR-015-multilanguage-ui-and-installer.md) | Multi-Language UI and Installer (PT-BR, EN, ES, FR, DE, ZH, JA, RU) | Accepted |
 | [ADR-016](ADR-016-nvidia-gpu-throttling-detection-via-nvml.md) | NVIDIA GPU Thermal Throttling Detection via NVML | Proposed |
+| [ADR-017](ADR-017-imgui-ui-prototype-with-real-telemetry.md) | Dear ImGui UI Prototype Reading Real Telemetry (`ui-prototype/`) | Accepted |
