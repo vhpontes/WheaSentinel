@@ -10,6 +10,7 @@
   - universal CPU telemetry via **PawnIO** (`IntelMSR.bin` per-core P-Core / E-Core, `RyzenSMU.bin` SMU / CCDs);
   - GPU monitoring via DXGI + PDH + AMD ADL (`atiadlxx.dll`) / NVIDIA NVML (`nvml.dll`);
   - NVMe S.M.A.R.T. temperature via `GENERIC_READ` storage IOCTL (`\\.\PhysicalDrive0..7`);
+  - multi-language UI (PT, EN, ES, FR, DE, ZH, JA, RU): `LangPack` / `ChartText` / `ChartDetailText` / `SettingsText` tables with `*_PACKS[]` arrays and `LANG_INFO[]`, popup language menu, per-language UI font (`CreateUiFonts`), same table scheme in `installer.cpp` (`INST_LANGS[]`), see ADR-015;
   - PCIe registry device resolver and AER bitmask decoder for WHEA ID 17;
   - CSV telemetry writer and click-through OSD mode (`WS_EX_LAYERED | WS_EX_TRANSPARENT`);
   - `[Fleet]` JSON Webhook (`winhttp.dll`) and UDP Syslog (`ws2_32.dll`);
@@ -22,8 +23,8 @@
 - `installer.cpp`, `installer.rc` & `installer.manifest`: bilingual (PT-BR / EN) elevated installer (`WheaSentinel_AutoStart`) with `GetUserDefaultUILanguage()` detection, `/pt`, `/en` and `/quiet` flags, `\uXXXX` Unicode escapes, native Start Menu / Desktop shortcuts, Programs and Features entry, and a self-copy `uninstall.exe` (`/uninstall`). Build with `-lole32 -luuid`.
 
 ## Bilingual Documentation Map
-- **English (EN):** `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `docs/adr/README.md`, `docs/adr/ADR-001` through `ADR-014`.
-- **Portuguese (PT-BR):** `README.pt-BR.md`, `ROADMAP.pt-BR.md`, `docs/pt-BR/adr/README.md`, `docs/pt-BR/adr/ADR-001` through `ADR-014`.
+- **English (EN):** `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `docs/adr/README.md`, `docs/adr/ADR-001` through `ADR-015`.
+- **Portuguese (PT-BR):** `README.pt-BR.md`, `ROADMAP.pt-BR.md`, `docs/pt-BR/adr/README.md`, `docs/pt-BR/adr/ADR-001` through `ADR-015`.
 
 ## Build Command (MinGW-w64)
 ```powershell

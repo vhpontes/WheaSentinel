@@ -1,4 +1,4 @@
-# ADR-015: NVIDIA GPU Thermal Throttling Detection via NVML
+# ADR-016: NVIDIA GPU Thermal Throttling Detection via NVML
 
 - **Status:** Proposed (implemented on a draft branch, not yet validated on hardware)
 - **Context:** The throttling marker (`HIST_EV_THROTTLE`, ADR-011) has been driven by Intel PROCHOT since v2.1.0, but a GPU that downclocks from heat was invisible in the charts and the event log. AMD Ryzen CPUs expose no documented, validated register for the same signal, and no AMD hardware was available to test an undocumented SMU read.

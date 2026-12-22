@@ -18,4 +18,5 @@ This directory documents the core architectural decisions behind **WheaSentinel*
 | [ADR-012](ADR-012-expanded-chart-window.md) | Expanded Chart Window with Hover Read-Out, Zoom and Previous Days | Accepted |
 | [ADR-013](ADR-013-daily-event-log-and-compliance-log-tab.md) | Daily Event Log Files with Retention and an "Event Log" Tab in the Compliance Report | Accepted |
 | [ADR-014](ADR-014-compliance-evidence-bundle.md) | Compliance Evidence Bundle as a Self-Hashed Stored ZIP | Accepted |
-| [ADR-015](ADR-015-nvidia-gpu-throttling-detection-via-nvml.md) | NVIDIA GPU Thermal Throttling Detection via NVML | Proposed |
+| [ADR-015](ADR-015-multilanguage-ui-and-installer.md) | Multi-Language UI and Installer (PT-BR, EN, ES, FR, DE, ZH, JA, RU) | Accepted |
+| [ADR-016](ADR-016-nvidia-gpu-throttling-detection-via-nvml.md) | NVIDIA GPU Thermal Throttling Detection via NVML | Proposed |

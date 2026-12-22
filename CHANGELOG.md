@@ -4,8 +4,19 @@ All notable changes to **WheaSentinel** are documented in this file.
 
 ## [Unreleased]
 ### Added
-- **NVIDIA GPU thermal throttling detection:** the discrete NVIDIA GPU's current clock throttle reasons are read through NVML (`nvmlDeviceGetCurrentClocksEventReasons`, or `nvmlDeviceGetCurrentClocksThrottleReasons` on older drivers). HW slowdown (`0x08`), SW thermal slowdown (`0x20`) and HW thermal slowdown (`0x40`) raise a new orange marker (history `Events` bit `8`), a hover line *GPU thermal throttling* in the expanded chart and `THROTTLE` entries (WARN start / INFO end with duration) in the daily event log. Power brake, power caps and idle are not counted. AMD GPUs (ADL) are not covered. See ADR-015.
-- Intel CPU PROCHOT detection (v2.1.0) is unchanged. AMD Ryzen CPU throttling is still not detected: no validated public register (see ADR-015).
+- **`ui-prototype/` reads the real machine:** CPU / GPU / NVMe / RAM sensors with 24 h history, package power, clock and VID (Intel, PawnIO + administrator), WHEA events from the Windows System log with the same ignored-device filter as the app, HTML report, CSV recording and webhook. Simulated data only with `--simulado`. Its version badge now follows the app version (2.4.0). Run on Windows 11 (Intel + AMD); not part of the release build.
+- **`ui-prototype/`:** visual-only UI prototype (C++17, Dear ImGui + ImPlot, Win32 + DirectX 11, simulated data) now lives in the repository, with the same 8 languages as the app (ES / FR / DE / ZH / JA / RU, per-language font sets, language combo, OSD font per language). It is a separate CMake project and not part of the release build; see `ui-prototype/README.md`. Not yet run on Windows.
+- **Multi-language UI and installer:** Spanish (`ES`), French (`FR`), German (`DE`), Simplified Chinese (`ZH`), Japanese (`JA`) and Russian (`RU`) join `PT` and `EN` in the panel, the 24h chart window, the Settings modal, the tray menu and balloons, and the setup / uninstaller (`/es /fr /de /zh /ja /ru` flags). First run follows the Windows UI language. See ADR-015 (EN / PT-BR).
+- The panel's language button now shows the current language code and opens a menu with every language in its own name; the choice is saved in `HKCU\Software\WheaSentinel\Language`.
+- **Short README translations** (install, flags, troubleshooting) in Spanish, French, German, Simplified Chinese, Japanese and Russian under `docs/i18n/`, linked from `README.md` and `README.pt-BR.md`. The full documentation stays in EN / PT-BR.
+
+- **`UI language screenshots` workflow** (manual, Windows runner): builds the app and the installer, opens the panel, the Settings modal and the setup prompt in each of the 8 languages and publishes the PNGs to the `ui-screenshots-output` branch. It caught and fixed clipped labels (FR / DE / RU buttons, Settings retention label and Save button) and a single `&` swallowed as an accelerator in the EN / DE group titles.
+- **NVIDIA GPU thermal throttling detection:** the discrete NVIDIA GPU's current clock throttle reasons are read through NVML (`nvmlDeviceGetCurrentClocksEventReasons`, or `nvmlDeviceGetCurrentClocksThrottleReasons` on older drivers). HW slowdown (`0x08`), SW thermal slowdown (`0x20`) and HW thermal slowdown (`0x40`) raise a new orange marker (history `Events` bit `8`), a hover line *GPU thermal throttling* in the expanded chart and `THROTTLE` entries (WARN start / INFO end with duration) in the daily event log. Power brake, power caps and idle are not counted. AMD GPUs (ADL) are not covered. See ADR-016.
+- Intel CPU PROCHOT detection (v2.1.0) is unchanged. AMD Ryzen CPU throttling is still not detected: no validated public register (see ADR-016).
+
+### Changed
+- UI fonts are created per language (Segoe UI; Microsoft YaHei UI for ZH, Yu Gothic UI for JA) and swapped at runtime when the language changes.
+- Not translated on purpose: the HTML compliance report, CSV headers, daily event log lines and fleet payloads stay in English (audit / parsing artifacts). Translations are machine-drafted pending native-speaker review; not yet run on Windows.
 
 ## [v2.4.0] - 2026-12-14
 ### Added

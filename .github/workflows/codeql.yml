@@ -1,0 +1,42 @@
+name: CodeQL
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+  schedule:
+    - cron: '23 4 * * 1'   # weekly, Monday 04:23 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (C++)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the MinGW-w64 cross compiler
+        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix
+
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: c-cpp
+          build-mode: manual
+
+      # Compile-only (no linking needed for analysis): same language flags as the CI build.
+      - name: Build for analysis
+        run: |
+          set -e
+          FLAGS="-O0 -std=c++17 -finput-charset=UTF-8 -municode -DUNICODE -D_UNICODE"
+          x86_64-w64-mingw32-g++-posix $FLAGS -c WheaSentinel.cpp -o /tmp/WheaSentinel.o
+          x86_64-w64-mingw32-g++-posix $FLAGS -c installer.cpp -o /tmp/installer.o
+
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:c-cpp"

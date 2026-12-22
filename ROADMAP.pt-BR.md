@@ -20,5 +20,17 @@
 - [x] **v2.3.0 — Log de Eventos Diário e Aba de Logs no Compliance:** Um arquivo de log de eventos por dia com retenção, recuperação de eventos WHEA / Nível 1 ocorridos com o programa fechado e uma aba **Event Log** no relatório de Compliance com navegação entre dias, filtros de faixa de horário, nível, tipo e texto, linha do tempo por hora e exportação CSV.
 - [x] **v2.4.0 — Exportação do Pacote de Evidências de Compliance:** ZIP em um clique com o relatório HTML selado, um resumo `bundle.json`, o recorte do CSV de telemetria, o histórico por minuto e os logs de eventos diários das últimas *N* horas, o log System filtrado (WHEA, Kernel-Power 41, BugCheck, críticos) e um manifesto `SHA256SUMS.txt`.
 
+## Planejado / Em Avaliação
+- [ ] **v2.5.0 — Throttling além do PROCHOT Intel (proposta):** O throttling térmico / PROCHOT da Intel já é detectado desde a v2.1.0 (bits 0 e 2 de `IA32_THERM_STATUS` / `IA32_PACKAGE_THERM_STATUS`, marca `HIST_EV_THROTTLE` nos gráficos e entradas `THROTTLE` no log). A questão em aberto é a **AMD Ryzen**, que não tem registrador público equivalente e hoje não mostra a marca. Escopo: investigar se o módulo `RyzenSMU.bin` atual ou outro módulo PawnIO assinado consegue informar o estado de throttle de forma confiável; só entregar se puder ser validado em hardware AMD real, caso contrário manter documentado o comportamento atual ("indisponível na AMD").
+
+## Pendente de Validação no Windows
+Itens que não dá para confirmar só pelo código e exigem um PC Windows real:
+- [ ] Exportar um Pacote de Evidências (v2.4.0) em máquina real: abrir o ZIP no Explorer, conferir `SHA256SUMS.txt` e o arquivo `.zip.sha256` com `Get-FileHash` e confirmar o conteúdo de `event_log.xml`.
+- [ ] Interface multilíngue (ADR-015): alternar pelos 8 idiomas no Windows; conferir glifos CJK / cirílico, botões cortados, modal de Configurações, janela de gráfico, menu da bandeja e OSD; rodar o setup com cada flag `/xx` e conferir o atalho do Menu Iniciar.
+- [ ] Confirmar que o build instalado da v2.4.0 abre em um PC limpo (sem DLLs do MinGW) e que o setup instala o driver PawnIO.
+- [ ] Comparar os arquivos completos `IntelMSR.bin` / `RyzenSMU.bin` com os hashes da release oficial do PawnIO (só a parte AMX foi verificada pelas fontes).
+- [ ] Marca de throttling / título `| PROCHOT` em uma máquina Intel sob carga térmica forçada; comportamento na AMD Ryzen.
+- [ ] Ativar o **Private vulnerability reporting** nas configurações do repositório no GitHub, para que o `SECURITY.md` aponte para um canal funcional.
+
 ---
 *Mantido por Victor Hugo Manata Pontes — M-Labs (Powered by MANATA).*
