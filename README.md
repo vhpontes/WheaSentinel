@@ -205,7 +205,7 @@ Tested something else? Open a **[Hardware report](https://github.com/vhpontes/Wh
 
 ## Documentation & Architecture
 - **[AI Agent Handoff Guide](AI_HANDOFF.md)**
-- **[UI prototype (ImGui, simulated data)](ui-prototype/README.md)**
+- **[New UI preview (ImGui, live sensors and WHEA events)](ui-prototype/README.md)**
 - **[Roadmap (English)](ROADMAP.md)** | **[Roadmap (Português)](ROADMAP.pt-BR.md)**
 - **[Changelog](CHANGELOG.md)**
 - **[License (Apache-2.0)](LICENSE)** | **[Third-party notices](THIRD_PARTY_NOTICES.md)**

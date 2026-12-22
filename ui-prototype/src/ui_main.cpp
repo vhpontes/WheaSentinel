@@ -1,17 +1,27 @@
 #include "ui_main.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <cctype>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
-#include <filesystem>
-#include <fstream>
+#include <cstring>
 #include <ctime>
 #include <numeric>
+#include <string>
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#include <shobjidl.h>
+
+#include "export.hpp"
 #include "i18n.hpp"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "implot.h"
 
 namespace ws {
@@ -30,6 +40,79 @@ const ImVec4 kGreen   = rgb(0x2EA043);
 const ImVec4 kAmber   = rgb(0xD29922);
 const ImVec4 kRed     = rgb(0xF85149);
 const ImVec4 kCyan    = rgb(0x58A6FF);
+
+// ---- Pasta de exportação: seletor do Windows e "abrir pasta" ----------------------------------
+std::wstring toWide(const std::string& u8) {
+  const int n = MultiByteToWideChar(CP_UTF8, 0, u8.c_str(), -1, nullptr, 0);
+  std::wstring w(n > 0 ? n - 1 : 0, L'\0');
+  if (n > 1) MultiByteToWideChar(CP_UTF8, 0, u8.c_str(), -1, &w[0], n);
+  return w;
+}
+
+// Abre o seletor de pastas do Windows. Retorna "" se cancelado.
+std::string pickFolder(const std::string& startDir) {
+  std::string result;
+  IFileOpenDialog* dlg = nullptr;
+  if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) return result;
+  DWORD opts = 0;
+  dlg->GetOptions(&opts);
+  dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+  IShellItem* start = nullptr;
+  if (SUCCEEDED(SHCreateItemFromParsingName(toWide(startDir).c_str(), nullptr, IID_PPV_ARGS(&start))) && start) {
+    dlg->SetFolder(start);
+    start->Release();
+  }
+  if (SUCCEEDED(dlg->Show(GetActiveWindow()))) {
+    IShellItem* item = nullptr;
+    if (SUCCEEDED(dlg->GetResult(&item)) && item) {
+      PWSTR w = nullptr;
+      if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &w)) && w) {
+        const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+        if (n > 1) {
+          result.assign(n - 1, '\0');
+          WideCharToMultiByte(CP_UTF8, 0, w, -1, &result[0], n, nullptr, nullptr);
+        }
+        CoTaskMemFree(w);
+      }
+      item->Release();
+    }
+  }
+  dlg->Release();
+  return result;
+}
+
+void openFolder(const std::string& dir) {
+  std::error_code ec;
+  const auto d = std::filesystem::u8path(dir);
+  std::filesystem::create_directories(d, ec);  // abre mesmo que ainda não exista
+  ShellExecuteW(nullptr, L"open", toWide(dir).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+// ---- Fechar modais: ESC, clique fora e botão X -------------------------------------------------
+// Chamar logo depois de BeginPopupModal. Ignora o quadro em que o modal abre (o clique que o abriu)
+// e qualquer quadro com outro popup aberto (lista de combo, menu do gráfico).
+bool modalDismissRequested() {
+  if (ImGui::IsWindowAppearing()) return false;
+  if (ImGui::GetCurrentContext()->OpenPopupStack.Size != 1) return false;
+  if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive()) return true;
+  if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+    const ImVec2 p = ImGui::GetWindowPos(), sz = ImGui::GetWindowSize();
+    if (!ImGui::IsMouseHoveringRect(p, ImVec2(p.x + sz.x, p.y + sz.y), false)) return true;
+  }
+  return false;
+}
+
+// Botão X no canto superior direito do modal (sem mexer no fluxo do conteúdo). true = clicado.
+bool modalCloseX() {
+  const ImVec2 keep = ImGui::GetCursorPos();
+  const float w = 28.0f;
+  ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - w - ImGui::GetStyle().WindowPadding.x * 0.5f, 4.0f));
+  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+  const bool hit = ImGui::Button("X##modalClose", ImVec2(w, 24.0f));
+  ImGui::PopStyleColor();
+  ImGui::SetCursorPos(keep);
+  return hit;
+}
 
 ImFont* g_fontUi = nullptr;
 ImFont* g_fontMono = nullptr;
@@ -77,15 +160,6 @@ void monoText(const ImVec4& c, const char* fmt, A... a) {
 
 void dimText(const char* t) { ImGui::TextColored(kDim, "%s", t); }
 
-// Barra de progresso estilizada (cantos arredondados, cor por limiar).
-void styledBar(float frac, const ImVec4& c, float height = 8.0f) {
-  ImVec2 p = ImGui::GetCursorScreenPos();
-  float w = ImGui::GetContentRegionAvail().x;
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-  dl->AddRectFilled(p, ImVec2(p.x + w, p.y + height), col(kBorder), height * 0.5f);
-  dl->AddRectFilled(p, ImVec2(p.x + w * std::clamp(frac, 0.0f, 1.0f), p.y + height), col(c), height * 0.5f);
-  ImGui::Dummy(ImVec2(w, height));
-}
 
 // Badge de severidade desenhado com ImDrawList.
 void severityBadge(ImDrawList* dl, ImVec2 p, Severity s, float w = 58, float h = 18) {
@@ -103,24 +177,15 @@ std::string fmtVal(const Sensor& s, float v) {
   return b;
 }
 
-const char* kindDesc(EventKind k) {
-  switch (k) {
-    case EventKind::PcieWhea17: return tr(S::DescPcie);
-    case EventKind::MachineCheck: return tr(S::DescMce);
-    case EventKind::Throttle: return tr(S::DescThrottle);
-    default: return tr(S::DescCorrected);
-  }
-}
-
-
 const char* kindAction(EventKind k) {
   switch (k) {
     case EventKind::PcieWhea17: return tr(S::ActPcie);
     case EventKind::MachineCheck: return tr(S::ActMce);
-    case EventKind::Throttle: return tr(S::ActThrottle);
     default: return tr(S::ActCorrected);
   }
 }
+
+const char* actionText(const WheaEvent& e) { return e.ignored ? tr(S::ActIgnored) : kindAction(e.kind); }
 
 float uiScale() { return ImGui::GetIO().FontGlobalScale; }
 
@@ -203,8 +268,13 @@ void stateIcon(ImDrawList* dl, ImVec2 c, float r, Cell s) {
 void sparkBg(ImDrawList* dl, ImVec2 p, ImVec2 sz) {
   dl->AddRectFilled(p, ImVec2(p.x + sz.x, p.y + sz.y), col(kBg, 0.55f), 4.0f);
 }
-void sparkLine(ImDrawList* dl, ImVec2 p, ImVec2 sz, const float* v, int n, const ImVec4& c) {
+void sparkLine(ImDrawList* dl, ImVec2 p, ImVec2 sz, const float* in, int count, const ImVec4& c) {
   sparkBg(dl, p, sz);
+  std::vector<float> kept;  // lacunas (app fechado ou pausado) são puladas
+  for (int i = 0; i < count; ++i)
+    if (!std::isnan(in[i])) kept.push_back(in[i]);
+  const float* v = kept.data();
+  const int n = static_cast<int>(kept.size());
   if (n < 2) return;
   float mn = FLT_MAX, mx = -FLT_MAX;
   for (int i = 0; i < n; ++i) { mn = std::min(mn, v[i]); mx = std::max(mx, v[i]); }
@@ -230,56 +300,6 @@ void sparkBars(ImDrawList* dl, ImVec2 p, ImVec2 sz, const float* v, int n, const
   }
 }
 
-
-// ---- Exportação (arquivos reais com os dados simulados) --------------------
-std::string stampNow() {
-  std::time_t t = std::time(nullptr);
-  std::tm tmv{};
-#ifdef _WIN32
-  localtime_s(&tmv, &t);
-#else
-  localtime_r(&t, &tmv);
-#endif
-  char b[32];
-  std::strftime(b, sizeof b, "%Y%m%d_%H%M%S", &tmv);
-  return b;
-}
-std::string csvEsc(const std::string& v) {
-  std::string o = "\"";
-  for (char c : v) { if (c == '"') o += '"'; o += c; }
-  return o + "\"";
-}
-std::string htmlEsc(const std::string& v) {
-  std::string o;
-  for (char c : v) {
-    switch (c) { case '&': o += "&amp;"; break; case '<': o += "&lt;"; break; case '>': o += "&gt;"; break;
-                 case '"': o += "&quot;"; break; default: o += c; }
-  }
-  return o;
-}
-const char* sevName(Severity s) {
-  return tr(s == Severity::Critical ? S::SevCrit : s == Severity::Warning ? S::SevWarn : S::SevInfo);
-}
-const char* sevCss(Severity s) { return s == Severity::Critical ? "#F85149" : s == Severity::Warning ? "#D29922" : "#58A6FF"; }
-const char* kHtmlHead =
-    "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>WheaSentinel</title><style>"
-    "body{background:#121417;color:#E6EDF3;font-family:'Segoe UI',sans-serif;margin:24px}"
-    "h1{font-size:20px}h2{font-size:15px;color:#58A6FF;margin-top:22px}.dim{color:#8B949E}"
-    "table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #2A2E35;padding:6px 10px;text-align:left}"
-    "th{color:#8B949E;font-weight:600}.mono{font-family:Consolas,monospace}"
-    ".card{background:#1B1E23;border:1px solid #2A2E35;border-radius:6px;padding:12px 16px;margin:12px 0}"
-    ".badge{border:1px solid;border-radius:10px;padding:1px 8px;font-size:12px}</style></head><body>";
-
-void htmlEventBlock(std::ofstream& f, const WheaEvent& e, const Settings& st) {
-  f << "<div class=\"card\"><span class=\"badge\" style=\"color:" << sevCss(e.sev) << "\">" << sevName(e.sev)
-    << "</span> <span class=\"mono dim\">ID " << e.id << " · " << e.timestamp << "</span>"
-    << "<p><b>" << tr(S::DevPcie) << ":</b> " << htmlEsc(e.device) << "<br><b>" << tr(S::Location) << ":</b> <span class=\"mono\">"
-    << htmlEsc(e.bdf) << "</span><br><b>" << tr(S::VendorDevice) << ":</b> <span class=\"mono\">" << htmlEsc(e.vendorDevice)
-    << "</span></p><p><b>" << tr(S::Description) << ":</b> " << htmlEsc(kindDesc(e.kind)) << "</p><p><b>" << tr(S::AlertStatus)
-    << ":</b> " << tr(S::Webhook) << " " << tr(!st.webhook ? S::Disabled : e.webhookSent ? S::Sent : S::Failed) << " · "
-    << tr(S::Syslog) << " " << tr(!st.syslog ? S::Disabled : e.syslogSent ? S::Sent : S::Failed) << "</p><p><b>"
-    << tr(S::Integrity) << ":</b><br><span class=\"mono dim\">" << e.hash << "</span></p></div>";
-}
 
 }  // namespace
 
@@ -510,6 +530,7 @@ void UiMain::languagePicker(float width) {
         g_lang = L;
         SelectLangFonts();  // novos ponteiros de fonte valem a partir das próximas chamadas
         if (onLanguageChanged) onLanguageChanged();
+        data_.saveSettings();  // lembra o idioma escolhido
       }
       if (sel) ImGui::SetItemDefaultFocus();
     }
@@ -539,9 +560,11 @@ void UiMain::drawHeader() {
   ImGui::SameLine();
   ImVec2 bp = ImGui::GetCursorScreenPos();
   bp.y += 3;
-  dl->AddRectFilled(bp, ImVec2(bp.x + 42, bp.y + 20), col(kCyan, 0.16f), 10.0f);
-  dl->AddText(g_fontMono, 14.0f, ImVec2(bp.x + 8, bp.y + 2), col(kCyan), "v2.2");
-  ImGui::Dummy(ImVec2(46, 20));
+  const char* ver = "v" WS_VERSION;  // versão do app clássico (CMakeLists)
+  const float vw = g_fontMono->CalcTextSizeA(14.0f, FLT_MAX, 0.0f, ver).x + 16.0f;
+  dl->AddRectFilled(bp, ImVec2(bp.x + vw, bp.y + 20), col(kCyan, 0.16f), 10.0f);
+  dl->AddText(g_fontMono, 14.0f, ImVec2(bp.x + 8, bp.y + 2), col(kCyan), ver);
+  ImGui::Dummy(ImVec2(vw + 4, 20));
   ImGui::SameLine();
 
   // Indicador pulsante de vigilância
@@ -563,7 +586,7 @@ void UiMain::drawHeader() {
   if (ImGui::Button(on ? tr(S::Pause) : tr(S::Start), ImVec2(92 * uiScale(), 0))) data_.monitoring = !data_.monitoring;
   ImGui::PopStyleColor(2);
   ImGui::SameLine();
-  if (ImGui::Button(tr(S::Export))) { openExport_ = true; exportDone_ = exportRunning_ = false; exportProgress_ = 0; }
+  if (ImGui::Button(tr(S::Export))) exportReport();
   ImGui::SameLine();
   if (osdActive) {
     ImGui::PushStyleColor(ImGuiCol_Button, rgb(0x58A6FF, 0.25f));
@@ -632,7 +655,7 @@ void UiMain::drawHeaderCompact() {
   ImGui::SameLine();
   if (ImGui::Button("...", ImVec2(menuW, 0))) ImGui::OpenPopup("##hmenu");
   if (ImGui::BeginPopup("##hmenu")) {
-    if (ImGui::Selectable(tr(S::Export))) { openExport_ = true; exportDone_ = exportRunning_ = false; exportProgress_ = 0; }
+    if (ImGui::Selectable(tr(S::Export))) exportReport();
     if (ImGui::Selectable(tr(S::Osd)) && onToggleOsd) onToggleOsd();
     if (ImGui::Selectable(tr(S::Settings))) openSettings_ = true;
     ImGui::EndPopup();
@@ -646,7 +669,7 @@ void UiMain::drawHeaderCompact() {
 void UiMain::drawStatusBanner(bool compact) {
   const float sc = uiScale();
   const StatusSummary st = data_.summary();
-  const Health hv = healthOverride_ >= 0 ? static_cast<Health>(healthOverride_) : st.health;
+  const Health hv = data_.sensorsSimulated() && healthOverride_ >= 0 ? static_cast<Health>(healthOverride_) : st.health;
   const ImVec4 hc = cellColor(healthCell(hv));
   const float height = (compact ? 70.0f : 50.0f) * sc;
 
@@ -687,7 +710,14 @@ void UiMain::drawStatusBanner(bool compact) {
   ImGui::SameLine(0, 5);
   dimText(tr(S::Last24h));
 
-  // Simulação do estado (apenas protótipo): Auto -> Saudável -> Atenção -> Crítico
+  // Aviso de origem: dados simulados, ou CPU sem leitura por falta de privilégio
+  const bool fake = data_.sensorsSimulated() || data_.eventsSimulated();
+  if (!compact && (fake || !data_.cpuTempAvailable)) {
+    ImGui::SameLine(0, 24 * sc);
+    ImGui::TextColored(kAmber, "%s", tr(fake ? S::SimulatedData : S::NeedAdmin));
+  }
+  if (!data_.sensorsSimulated()) { ImGui::EndChild(); return; }
+  // Forçar o estado (só no modo --simulado): Auto -> Saudável -> Atenção -> Crítico
   char lbl[64];
   const char* cur = healthOverride_ < 0 ? tr(S::SimAuto) : healthName(static_cast<Health>(healthOverride_));
   std::snprintf(lbl, sizeof lbl, "%s: %s###sim", tr(compact ? S::SimShort : S::Simulate), cur);
@@ -732,37 +762,33 @@ void UiMain::drawKpiRow(bool compact) {
     bigEnd();
     dimText(tr(S::KpiPerHour));
     float perHour[24];
-    data_.errorsPerHour(perHour, true);
+    data_.errorsPerHour(perHour);
     sparkBars(ImGui::GetWindowDrawList(), p, sz, perHour, 24, kAmber);
   });
 
-  // 2) Temperatura máxima entre todos os sensores térmicos
+  // 2) Temperatura máxima entre os sensores térmicos com leitura
   card(1, "##k2", S::KpiMaxTemp, [&](ImVec2 p, ImVec2 sz) {
     const Sensor* hot = nullptr;
-    std::vector<float> histMax(kHistN, 0.0f);
-    for (const auto& s : SN) {
-      if (!s.isTemp) continue;
-      if (!hot || s.cur > hot->cur) hot = &s;
-      for (int k = 0; k < kHistN; ++k) histMax[k] = std::max(histMax[k], s.hist[k]);
-    }
+    for (const auto& s : SN)
+      if (s.isTemp && s.valid() && (!hot || s.cur > hot->cur)) hot = &s;
     float w = 0, c = 0;
     if (hot) data_.thresholdsFor(*hot, w, c);
-    ImGui::TextColored(hot ? statusColor(hot->cur, w, c) : kDim, "%.0f°C", hot ? hot->cur : 0.0f);
+    if (hot) ImGui::TextColored(statusColor(hot->cur, w, c), "%.0f°C", hot->cur);
+    else ImGui::TextColored(kDim, "%s", tr(S::NoReading));
     bigEnd();
     dimText(hot ? ellipsize(hot->device + " · " + hot->name, cw - 20 * sc).c_str() : "-");
-    sparkLine(ImGui::GetWindowDrawList(), p, sz, histMax.data(), kHistN, hot ? statusColor(hot->cur, w, c) : kDim);
+    if (hot) sparkLine(ImGui::GetWindowDrawList(), p, sz, hot->hist.data(), static_cast<int>(hot->hist.size()), statusColor(hot->cur, w, c));
   });
 
-  // 3) Potência (CPU + GPU)
-  card(2, "##k3", S::KpiPower, [&](ImVec2 p, ImVec2 sz) {
-    const Sensor& cp = SN[data_.iCpuPower];
-    const Sensor& gp = SN[data_.iGpuPower];
-    std::vector<float> sum(kHistN);
-    for (int k = 0; k < kHistN; ++k) sum[k] = cp.hist[k] + gp.hist[k];
-    ImGui::TextColored(kText, "%.0f W", cp.cur + gp.cur);
+  // 3) Carga da CPU
+  const bool power = data_.iCpuPower >= 0 && SN[data_.iCpuPower].valid();
+  card(2, "##k3", power ? S::KpiPower : S::KpiCpuLoad, [&](ImVec2 p, ImVec2 sz) {
+    const Sensor& l = SN[power ? data_.iCpuPower : data_.iCpuLoad];
+    if (l.valid()) ImGui::TextColored(kText, power ? "%.0f W" : "%.0f%%", l.cur);
+    else ImGui::TextColored(kDim, "%s", tr(S::NoReading));
     bigEnd();
-    dimText(tr(S::KpiCpuGpu));
-    sparkLine(ImGui::GetWindowDrawList(), p, sz, sum.data(), kHistN, kCyan);
+    dimText(l.valid() ? ellipsize(l.device, cw - 20 * sc).c_str() : "-");
+    sparkLine(ImGui::GetWindowDrawList(), p, sz, l.hist.data(), static_cast<int>(l.hist.size()), kCyan);
   });
 
   // 4) Tempo desde o último erro + linha do tempo de 24h (marcas por evento)
@@ -776,7 +802,7 @@ void UiMain::drawKpiRow(bool compact) {
     sparkBg(dl, p, sz);
     const int64_t now = static_cast<int64_t>(std::time(nullptr));
     for (const auto& e : data_.events) {
-      if (e.kind == EventKind::Throttle) continue;
+      if (e.ignored) continue;
       const float ago = static_cast<float>(now - e.epoch);
       if (ago < 0 || ago > 24 * 3600.0f) continue;
       const float x = p.x + sz.x * (1.0f - ago / (24 * 3600.0f));
@@ -793,11 +819,17 @@ void UiMain::drawKpiRow(bool compact) {
 void UiMain::drawCoreMatrix(bool compact) {
   const float sc = uiScale();
   struct Row { CoreMetric m; S label; };
-  static const Row rows[] = {{CoreMetric::Temp, S::RowTemp}, {CoreMetric::Clock, S::RowClock}, {CoreMetric::Volt, S::RowVolt},
-                             {CoreMetric::Whea, S::RowWhea}, {CoreMetric::Throttle, S::RowThrottle}};
+  static const Row rows[] = {{CoreMetric::Temp, S::RowTemp}, {CoreMetric::Clock, S::RowClock},
+                             {CoreMetric::Volt, S::RowVolt}, {CoreMetric::Throttle, S::RowThrottle}};
+  constexpr int kRows = 4;
+  const int cores = data_.coreCount();
+  if (cores == 0) {  // sem PawnIO/administrador não há leitura por núcleo
+    ImGui::TextWrapped("%s", tr(data_.sensorsSimulated() ? S::NoReading : S::NeedAdmin));
+    return;
+  }
   const float availW = ImGui::GetContentRegionAvail().x;
   const float labelW = (compact ? 62.0f : 78.0f) * sc;
-  const float cellW = std::clamp((availW - labelW) / kCores, 24.0f * sc, 78.0f * sc);
+  const float cellW = std::clamp((availW - labelW) / cores, 24.0f * sc, 78.0f * sc);
   const float cellH = (compact ? 28.0f : 32.0f) * sc;
   const float hdrH = 22.0f * sc;
   const bool showVal = cellW >= 54.0f * sc;
@@ -806,28 +838,26 @@ void UiMain::drawCoreMatrix(bool compact) {
 
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const ImVec2 p = ImGui::GetCursorScreenPos();
-  const float totalW = labelW + kCores * cellW;
+  const float totalW = labelW + cores * cellW;
 
-  for (int c = 0; c < kCores; ++c) {
-    char b[8];
-    std::snprintf(b, sizeof b, "C%d", c);
+  for (int c = 0; c < cores; ++c) {
+    const std::string cn = data_.coreName(c);
+    const char* b = cn.c_str();
     const ImVec2 ts = ImGui::CalcTextSize(b);
     dl->AddText(ImVec2(p.x + labelW + c * cellW + (cellW - ts.x) * 0.5f, p.y + (hdrH - ts.y) * 0.5f), col(kDim), b);
   }
-  for (int ri = 0; ri < 5; ++ri) {
+  for (int ri = 0; ri < kRows; ++ri) {
     const float y0 = p.y + hdrH + ri * cellH;
     if (ri % 2 == 0) dl->AddRectFilled(ImVec2(p.x, y0), ImVec2(p.x + totalW, y0 + cellH), col(ImVec4(1, 1, 1, 0.035f)), 4.0f);
     dl->AddText(ImVec2(p.x + 6 * sc, y0 + (cellH - fh) * 0.5f), col(kDim), ellipsize(tr(rows[ri].label), labelW - 8 * sc).c_str());
-    for (int c = 0; c < kCores; ++c) {
+    for (int c = 0; c < cores; ++c) {
       const CoreCellInfo ci = data_.coreCell(c, rows[ri].m);
       const float x0 = p.x + labelW + c * cellW;
       char val[24] = "";
-      switch (rows[ri].m) {
-        case CoreMetric::Temp: std::snprintf(val, sizeof val, "%.0f°", ci.value); break;
-        case CoreMetric::Clock: std::snprintf(val, sizeof val, "%.2f", ci.value / 1000.0f); break;
-        case CoreMetric::Volt: std::snprintf(val, sizeof val, "%.2f", ci.value); break;
-        default: std::snprintf(val, sizeof val, "%d", static_cast<int>(ci.value)); break;
-      }
+      if (rows[ri].m == CoreMetric::Temp) std::snprintf(val, sizeof val, "%.0f°", ci.value);
+      else if (rows[ri].m == CoreMetric::Clock) std::snprintf(val, sizeof val, "%.1f", ci.value / 1000.0f);
+      else if (rows[ri].m == CoreMetric::Volt) std::snprintf(val, sizeof val, "%.2f", ci.value);
+      else std::snprintf(val, sizeof val, "%d", static_cast<int>(ci.value));
       if (ci.state == Cell::NA) std::snprintf(val, sizeof val, "%s", tr(S::CellNA));
       if (showVal) {
         stateIcon(dl, ImVec2(x0 + cellW * 0.28f, y0 + cellH * 0.5f), r, ci.state);
@@ -840,26 +870,24 @@ void UiMain::drawCoreMatrix(bool compact) {
       }
       // Tooltip (também funciona por toque): "Núcleo · Métrica: valor (estado)"
       ImGui::SetCursorScreenPos(ImVec2(x0, y0));
-      ImGui::PushID(ri * 16 + c);
+      ImGui::PushID(ri * 256 + c);
       ImGui::InvisibleButton("##cell", ImVec2(cellW, cellH));
       if (ImGui::IsItemHovered()) {
         ImGui::BeginTooltip();
-        ImGui::TextColored(kText, "C%d · %s", c, tr(rows[ri].label));
+        ImGui::TextColored(kText, "%s · %s", data_.coreName(c).c_str(), tr(rows[ri].label));
         ImGui::TextColored(cellColor(ci.state), "%s", cellName(ci.state));
         if (ci.state != Cell::NA) {
-          switch (rows[ri].m) {
-            case CoreMetric::Temp: monoText(kDim, "%.0f °C", ci.value); break;
-            case CoreMetric::Clock: monoText(kDim, "%.0f MHz", ci.value); break;
-            case CoreMetric::Volt: monoText(kDim, "%.3f V", ci.value); break;
-            default: monoText(kDim, "%d (24h)", static_cast<int>(ci.value)); break;
-          }
+          if (rows[ri].m == CoreMetric::Temp) monoText(kDim, "%.0f °C", ci.value);
+          else if (rows[ri].m == CoreMetric::Clock) monoText(kDim, "%.0f MHz", ci.value);
+          else if (rows[ri].m == CoreMetric::Volt) monoText(kDim, "%.3f V (VID)", ci.value);
+          else monoText(kDim, "%d", static_cast<int>(ci.value));
         }
         ImGui::EndTooltip();
       }
       ImGui::PopID();
     }
   }
-  ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + hdrH + 5 * cellH + 4 * sc));
+  ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + hdrH + kRows * cellH + 4 * sc));
   ImGui::Dummy(ImVec2(totalW, 1));
 
   // Legenda: forma + texto (acessível sem depender da cor)
@@ -886,7 +914,7 @@ void UiMain::drawEventCards() {
   ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX() + 8, ImGui::GetWindowWidth() - 150 * sc));
   if (ImGui::SmallButton("CSV")) exportTable(false);
   ImGui::SameLine();
-  if (ImGui::SmallButton("HTML")) exportTable(true);
+  if (ImGui::SmallButton("HTML")) exportReport();
   if (ImGui::GetTime() < toastUntil_) {
     ImGui::TextColored(toastOk_ ? kGreen : kRed, "%s", tr(toastOk_ ? S::ExpSaved : S::ExpFailed));
     ImGui::PushFont(g_fontMono);
@@ -924,7 +952,7 @@ void UiMain::drawEventCards() {
     ImGui::Indent(4 * sc);
     ImGui::TextUnformatted(e.device.c_str());
     ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-    ImGui::TextWrapped("-> %s", kindAction(e.kind));
+    ImGui::TextWrapped("-> %s", actionText(e));
     ImGui::PopStyleColor();
     if (sel) {
       ImGui::Spacing();
@@ -968,7 +996,7 @@ void UiMain::drawSensorSections(bool compact) {
   for (auto& s : secs) {
     bool has = false;
     for (auto& sn : data_.sensors)
-      if (sn.group == s.g && matches(sn.name, sn.device)) { has = true; break; }
+      if (sn.group == s.g && sn.valid() && matches(sn.name, sn.device)) { has = true; break; }
     if (!has) continue;
     any = true;
     ImGui::SetNextItemOpen(!compact, ImGuiCond_Once);
@@ -992,13 +1020,13 @@ void UiMain::drawSensorTable(Group g, bool compact) {
 
   static float xs[kHistN];
   static bool xsInit = false;
-  if (!xsInit) { for (int i = 0; i < kHistN; ++i) xs[i] = (i - (kHistN - 1)) * (24.0f / (kHistN - 1)); xsInit = true; }
+  if (!xsInit) { for (int i = 0; i < kHistN; ++i) xs[i] = (i - (kHistN - 1)) * (kBucketSec / 60.0f); xsInit = true; }
 
   std::string lastDev;
   const float rowH = 30.0f;
   for (int i = 0; i < static_cast<int>(data_.sensors.size()); ++i) {
     const Sensor& s = data_.sensors[i];
-    if (s.group != g || !matches(s.name, s.device)) continue;
+    if (s.group != g || !s.valid() || !matches(s.name, s.device)) continue;
 
     if (s.device != lastDev) {  // sub-cabeçalho do dispositivo
       lastDev = s.device;
@@ -1041,11 +1069,11 @@ void UiMain::drawSensorTable(Group g, bool compact) {
     if (ImPlot::BeginPlot("##sp", ImVec2(-1, rowH - 6),
                           ImPlotFlags_CanvasOnly | ImPlotFlags_NoInputs | ImPlotFlags_NoFrame)) {
       ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoDecorations, ImPlotAxisFlags_NoDecorations);
-      ImPlot::SetupAxesLimits(-24, 0, s.mn - pad, s.mx + pad, ImPlotCond_Always);
+      ImPlot::SetupAxesLimits(-std::max(10.0, s.hist.size() * (kBucketSec / 60.0)), 0, s.mn - pad, s.mx + pad, ImPlotCond_Always);
       ImPlot::SetNextFillStyle(vc, 0.18f);
-      ImPlot::PlotShaded("##f", xs, s.hist.data(), kHistN, s.mn - pad);
+      ImPlot::PlotShaded("##f", xs + kHistN - s.hist.size(), s.hist.data(), static_cast<int>(s.hist.size()), s.mn - pad);
       ImPlot::SetNextLineStyle(vc, 1.3f);
-      ImPlot::PlotLine("##l", xs, s.hist.data(), kHistN);
+      ImPlot::PlotLine("##l", xs + kHistN - s.hist.size(), s.hist.data(), static_cast<int>(s.hist.size()));
       if (ImPlot::IsPlotHovered() && ImGui::IsMouseClicked(0)) clicked = true;
       ImPlot::EndPlot();
     }
@@ -1067,10 +1095,12 @@ void UiMain::drawEvents(float w, float h) {
   ImGui::SameLine();
   ImGui::TextColored(kDim, "(%d)", static_cast<int>(data_.events.size()));
   ImGui::SameLine();
-  ImGui::SetCursorPosX(ImGui::GetWindowWidth() - 232);
-  if (ImGui::SmallButton(tr(S::ExpCsv))) exportTable(false);
+  ImGui::SameLine(0, 18);
+  if (ImGui::SmallButton(tr(S::ExpList))) exportTable(false);
   ImGui::SameLine();
-  if (ImGui::SmallButton(tr(S::ExpHtml))) exportTable(true);
+  if (ImGui::SmallButton(tr(S::ExpListDecoded))) exportTable(true);
+  ImGui::SameLine();
+  if (ImGui::SmallButton(tr(S::ExpReport))) exportReport();
   if (ImGui::GetTime() < toastUntil_) {
     ImGui::TextColored(toastOk_ ? kGreen : kRed, "%s", tr(toastOk_ ? S::ExpSaved : S::ExpFailed));
     ImGui::SameLine();
@@ -1140,11 +1170,11 @@ void UiMain::drawEvents(float w, float h) {
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2);
         const float colW = ImGui::GetContentRegionAvail().x;
         ImGui::TextUnformatted(ellipsize(e.device, colW).c_str());
-        ImGui::TextColored(kDim, "-> %s", ellipsize(kindAction(e.kind), colW - 22).c_str());
+        ImGui::TextColored(kDim, "-> %s", ellipsize(actionText(e), colW - 22).c_str());
         if (rowHover) {
           ImGui::BeginTooltip();
           monoText(kDim, "%s", e.timestamp.c_str());
-          ImGui::TextColored(kText, "%s: %s", tr(S::SuggestAction), kindAction(e.kind));
+          ImGui::TextColored(kText, "%s: %s", tr(S::SuggestAction), actionText(e));
           ImGui::EndTooltip();
         }
         ImGui::PopID();
@@ -1183,17 +1213,18 @@ void UiMain::drawEventDetails(float h) {
   field(S::Location, [&] { monoText(kText, "%s", ev->bdf.c_str()); });
   field(S::VendorDevice, [&] { monoText(kCyan, "%s", ev->vendorDevice.c_str()); });
   field(S::Description, [&] { ImGui::TextWrapped("%s", kindDesc(ev->kind)); });
-  field(S::SuggestAction, [&] { ImGui::TextColored(kAmber, "%s", kindAction(ev->kind)); });
+  if (!ev->detail.empty()) field(S::AerDetail, [&] { ImGui::TextWrapped("%s", ev->detail.c_str()); });
+  field(S::SuggestAction, [&] { ImGui::TextColored(kAmber, "%s", actionText(*ev)); });
   field(S::AlertStatus, [&] {
-    auto chan = [&](const char* name, bool enabled, bool sent) {
+    auto chan = [&](const char* name, bool enabled, bool tried, bool sent) {
       ImGui::TextUnformatted(name);
       ImGui::SameLine();
-      ImGui::TextColored(!enabled ? kDim : sent ? kGreen : kAmber, "%s",
-                         tr(!enabled ? S::Disabled : sent ? S::Sent : S::Failed));
+      ImGui::TextColored(sent ? kGreen : tried ? kAmber : kDim, "%s",
+                         tr(sent ? S::Sent : tried ? S::Failed : enabled ? S::NotSent : S::Disabled));
     };
-    chan(tr(S::Webhook), data_.settings.webhook, ev->webhookSent);
+    chan(tr(S::Webhook), data_.settings.webhook, ev->webhookTried, ev->webhookSent);
     ImGui::SameLine(0, 18);
-    chan(tr(S::Syslog), data_.settings.syslog, ev->syslogSent);
+    chan(tr(S::Syslog), data_.settings.syslog, false, ev->syslogSent);
   });
   field(S::Integrity, [&] {
     ImGui::PushFont(g_fontMono);
@@ -1218,49 +1249,28 @@ void UiMain::setToast(const std::string& path, bool ok) {
   toastUntil_ = ImGui::GetTime() + 8.0;
 }
 
-// Exporta a tabela como aparece na tela (filtro + ordenação). html=true inclui a decodificação de cada evento.
-void UiMain::exportTable(bool html) {
-  if (visibleRows_.empty()) { setToast(tr(S::ExpNothing), false); return; }
-  const std::string path = "C:/tmp/WheaSentinel_WheaAudit_" + stampNow() + (html ? ".html" : ".csv");
-  std::error_code ec;
-  std::filesystem::create_directories("C:/tmp", ec);
-  std::ofstream f(path, std::ios::binary);
-  if (!f) { setToast(path, false); return; }
-  if (html) {
-    f << kHtmlHead << "<h1>WheaSentinel — " << tr(S::WheaAudit) << "</h1><p class=\"dim\">" << visibleRows_.size() << " / "
-      << data_.events.size() << "</p><table><tr><th>" << tr(S::Severity) << "</th><th>" << tr(S::Timestamp) << "</th><th>"
-      << tr(S::EventId) << "</th><th>" << tr(S::Device) << "</th></tr>";
-    for (int i : visibleRows_) {
-      const WheaEvent& e = data_.events[i];
-      f << "<tr><td style=\"color:" << sevCss(e.sev) << "\">" << sevName(e.sev) << "</td><td class=\"mono\">" << e.timestamp
-        << "</td><td class=\"mono\">" << e.id << "</td><td>" << htmlEsc(e.device) << "</td></tr>";
-    }
-    f << "</table><h2>" << tr(S::Decoder) << "</h2>";
-    for (int i : visibleRows_) htmlEventBlock(f, data_.events[i], data_.settings);
-    f << "</body></html>";
-  } else {
-    f << "\xEF\xBB\xBF";  // BOM UTF-8 para o Excel
-    f << "severity,timestamp,event_id,device,location,vendor_device,description,webhook,syslog,sha256\n";
-    for (int i : visibleRows_) {
-      const WheaEvent& e = data_.events[i];
-      f << csvEsc(sevName(e.sev)) << ',' << csvEsc(e.timestamp) << ',' << e.id << ',' << csvEsc(e.device) << ','
-        << csvEsc(e.bdf) << ',' << csvEsc(e.vendorDevice) << ',' << csvEsc(kindDesc(e.kind)) << ','
-        << (e.webhookSent ? "sent" : "no") << ',' << (e.syslogSent ? "sent" : "no") << ',' << e.hash << '\n';
-    }
-  }
-  setToast(path, f.good());
+// Exporta os eventos que passam pelo filtro, do mais novo ao mais antigo (ou na ordem da tabela).
+void UiMain::exportTable(bool withDecoding) {
+  std::vector<const WheaEvent*> out;
+  if (visibleRows_.empty())
+    for (const auto& e : data_.events) out.push_back(&e);
+  else
+    for (int i : visibleRows_)
+      if (i < static_cast<int>(data_.events.size())) out.push_back(&data_.events[i]);
+  const std::string path = ExportAuditCsv(out, withDecoding, data_.settings, data_.eventsSimulated());
+  setToast(path, !path.empty());
+}
+
+void UiMain::exportReport() {
+  std::vector<const WheaEvent*> out;
+  for (const auto& e : data_.events) out.push_back(&e);
+  const std::string path = ExportReportHtml(out, data_.sensors, data_.sensorsSimulated() || data_.eventsSimulated());
+  setToast(path, !path.empty());
 }
 
 void UiMain::exportEvent(const WheaEvent& e) {
-  const std::string path = "C:/tmp/WheaSentinel_Event_" + std::to_string(e.id) + "_" + stampNow() + ".html";
-  std::error_code ec;
-  std::filesystem::create_directories("C:/tmp", ec);
-  std::ofstream f(path, std::ios::binary);
-  if (!f) { setToast(path, false); return; }
-  f << kHtmlHead << "<h1>WheaSentinel — " << tr(S::Decoder) << "</h1>";
-  htmlEventBlock(f, e, data_.settings);
-  f << "</body></html>";
-  setToast(path, f.good());
+  const std::string path = ExportEventTxt(e, data_.settings, data_.eventsSimulated());
+  setToast(path, !path.empty());
 }
 
 // ============================================================================
@@ -1334,67 +1344,11 @@ void UiMain::drawFooter(bool compact) {
 // ============================================================================
 // Modais
 // ============================================================================
-void UiMain::drawModals(float dt) {
-  if (openExport_) { ImGui::OpenPopup("##export"); openExport_ = false; }
+void UiMain::drawModals(float) {
   if (openSettings_) { ImGui::OpenPopup("##settings"); openSettings_ = false; }
   if (openDetail_) { ImGui::OpenPopup("##sensor"); openDetail_ = false; }
-  drawExportModal(dt);
   drawSettingsModal();
   drawSensorDetailModal();
-}
-
-void UiMain::drawExportModal(float dt) {
-  const ImGuiViewport* vp = ImGui::GetMainViewport();
-  ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(std::min(560.0f, vp->WorkSize.x - 16), 0));
-  bool open = true;
-  if (!ImGui::BeginPopupModal("##export", &open, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize)) return;
-  ImGui::PushFont(g_fontBig); ImGui::SetWindowFontScale(0.75f);
-  ImGui::TextColored(kText, "%s", tr(S::ExportTitle));
-  ImGui::SetWindowFontScale(1.0f); ImGui::PopFont();
-  dimText(tr(S::ExportIntro));
-  ImGui::Separator();
-  ImGui::BeginDisabled(exportRunning_);
-  ImGui::Checkbox(tr(S::ExportHtml), &expHtml_);
-  ImGui::Checkbox(tr(S::ExportZip), &expZip_);
-  ImGui::Checkbox(tr(S::ExportCsv), &expCsv_);
-  ImGui::EndDisabled();
-  ImGui::Spacing();
-
-  if (exportRunning_) {
-    exportProgress_ += dt * 0.45f;
-    if (exportProgress_ >= 1.0f) {
-      exportProgress_ = 1.0f; exportRunning_ = false; exportDone_ = true;
-      std::time_t t = std::time(nullptr); std::tm tmv{};
-#ifdef _WIN32
-      localtime_s(&tmv, &t);
-#else
-      localtime_r(&t, &tmv);
-#endif
-      char b[32]; std::strftime(b, sizeof b, "%Y%m%d_%H%M%S", &tmv);
-      exportStamp_ = b;
-      exportSeal_ = TelemetryMock::fakeSha256(static_cast<uint64_t>(t));
-    }
-  }
-  if (exportRunning_ || exportDone_) styledBar(exportProgress_, exportDone_ ? kGreen : kCyan, 10);
-  if (exportDone_) {
-    ImGui::TextColored(kGreen, "%s", tr(S::ExportDone));
-    if (expHtml_) monoText(kText, "WheaSentinel_Report_%s.html", exportStamp_.c_str());
-    if (expZip_)  monoText(kText, "WheaSentinel_Evidence_%s.zip", exportStamp_.c_str());
-    if (expCsv_)  monoText(kText, "WheaSentinel_Telemetry_%s.csv", exportStamp_.c_str());
-    ImGui::Spacing();
-    dimText(tr(S::ExportSeal));
-    ImGui::PushFont(g_fontMono); ImGui::TextWrapped("%s", exportSeal_.c_str()); ImGui::PopFont();
-  }
-  ImGui::Spacing();
-  ImGui::BeginDisabled(exportRunning_ || (!expHtml_ && !expZip_ && !expCsv_));
-  if (ImGui::Button(exportRunning_ ? tr(S::ExportBusy) : tr(S::ExportRun), ImVec2(120, 0))) {
-    exportRunning_ = true; exportDone_ = false; exportProgress_ = 0;
-  }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  if (ImGui::Button(tr(S::Close), ImVec2(100, 0)) || !open) ImGui::CloseCurrentPopup();
-  ImGui::EndPopup();
 }
 
 void UiMain::drawSettingsModal() {
@@ -1405,9 +1359,11 @@ void UiMain::drawSettingsModal() {
   bool open = true;
   if (!ImGui::BeginPopupModal("##settings", &open, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize)) return;
   Settings& s = data_.settings;
+  if (modalDismissRequested()) open = false;  // ESC ou clique fora (o Fechar abaixo grava e fecha)
   ImGui::PushFont(g_fontBig); ImGui::SetWindowFontScale(0.75f);
   ImGui::TextColored(kText, "%s", tr(S::SetTitle));
   ImGui::SetWindowFontScale(1.0f); ImGui::PopFont();
+  if (modalCloseX()) open = false;
   ImGui::Separator();
 
   ImGui::TextColored(kCyan, "%s", tr(S::SetAlerts));
@@ -1417,8 +1373,15 @@ void UiMain::drawSettingsModal() {
   ImGui::BeginDisabled(!s.webhook);
   ImGui::SetNextItemWidth(-1);
   ImGui::InputTextWithHint("##url", tr(S::SetUrl), s.webhookUrl, sizeof s.webhookUrl);
+  if (ImGui::Button(tr(S::TestHook))) data_.testWebhook();
+  if (data_.webhookTest != 0) {
+    ImGui::SameLine();
+    ImGui::TextColored(data_.webhookTest > 0 ? kGreen : kRed, "%s", tr(data_.webhookTest > 0 ? S::HookOk : S::HookFail));
+  }
   ImGui::EndDisabled();
+  ImGui::BeginDisabled();
   ImGui::Checkbox(tr(S::SetSyslog), &s.syslog);
+  ImGui::EndDisabled();
   ImGui::BeginDisabled(!s.syslog);
   ImGui::SetNextItemWidth(std::max(100.0f, ImGui::GetContentRegionAvail().x - 190.0f));
   ImGui::InputTextWithHint("##host", tr(S::SetHost), s.syslogHost, sizeof s.syslogHost);
@@ -1465,7 +1428,53 @@ void UiMain::drawSettingsModal() {
   ImGui::Checkbox(tr(S::SetCsv), &s.csvRecording);
   ImGui::Checkbox(tr(S::SetToTray), &s.minimizeToTray);
   ImGui::Spacing();
-  if (ImGui::Button(tr(S::Close), ImVec2(110, 0)) || !open) ImGui::CloseCurrentPopup();
+  ImGui::TextColored(kCyan, "%s", tr(S::SetExport));
+  ImGui::TextColored(kDim, "%s", tr(S::SetExportDir));
+  {
+    const float btnW = 110.0f;
+    ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - btnW - ImGui::GetStyle().ItemSpacing.x));
+    ImGui::InputText("##exportDir", s.exportDir, sizeof s.exportDir);
+    ImGui::SameLine();
+    if (ImGui::Button(tr(S::SetBrowse), ImVec2(btnW, 0))) {
+      const std::string picked = pickFolder(s.exportDir);
+      if (!picked.empty()) std::snprintf(s.exportDir, sizeof s.exportDir, "%s", picked.c_str());
+    }
+    SetExportDir(s.exportDir);  // vale na hora, sem esperar o botão Fechar
+    if (ImGui::Button(tr(S::SetOpenFolder))) openFolder(ExportDir());
+    ImGui::SameLine();
+    if (ImGui::Button(tr(S::SetDefaultDir))) std::snprintf(s.exportDir, sizeof s.exportDir, "%s", "C:\\tmp");
+    // Estado da pasta: só reavalia quando o texto muda e nunca cria a pasta enquanto se digita.
+    static std::string checked;
+    static bool exists = false, writable = false;
+    if (checked != ExportDir()) {
+      checked = ExportDir();
+      std::error_code ec;
+      exists = std::filesystem::is_directory(std::filesystem::u8path(checked), ec);
+      writable = exists && ExportDirWritable(checked, false);
+    }
+    if (exists) {
+      ImGui::SameLine();
+      ImGui::TextColored(writable ? kGreen : kRed, "%s", tr(writable ? S::SetDirOk : S::SetDirFail));
+    }
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextColored(kDim, "%s", tr(S::SetExportNote));
+    ImGui::PopTextWrapPos();
+  }
+
+  ImGui::Spacing();
+  if (ImGui::Button(tr(S::Close), ImVec2(110, 0)) || !open) {
+    data_.saveSettings();
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button(tr(S::SetRestore))) {  // volta tudo ao padrão, menos URL do webhook e host do syslog
+    char url[sizeof s.webhookUrl], host[sizeof s.syslogHost];
+    std::memcpy(url, s.webhookUrl, sizeof url);
+    std::memcpy(host, s.syslogHost, sizeof host);
+    s = Settings{};
+    std::memcpy(s.webhookUrl, url, sizeof url);
+    std::memcpy(s.syslogHost, host, sizeof host);
+  }
   ImGui::EndPopup();
 }
 
@@ -1476,16 +1485,20 @@ void UiMain::drawSensorDetailModal() {
   ImGui::SetNextWindowSize(ImVec2(std::min(980.0f, vp->WorkSize.x - 16), std::min(600.0f, vp->WorkSize.y - 16)));
   bool open = true;
   if (!ImGui::BeginPopupModal("##sensor", &open, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize)) return;
+  if (modalDismissRequested()) { ImGui::CloseCurrentPopup(); ImGui::EndPopup(); return; }
   if (detailSensor_ < 0 || detailSensor_ >= static_cast<int>(data_.sensors.size())) {
     ImGui::CloseCurrentPopup(); ImGui::EndPopup(); return;
   }
   const Sensor& s = data_.sensors[detailSensor_];
+  const int n = static_cast<int>(s.hist.size());
+  if (n == 0) { ImGui::CloseCurrentPopup(); ImGui::EndPopup(); return; }
   float warn, crit;
   data_.thresholdsFor(s, warn, crit);
 
   ImGui::PushFont(g_fontBig); ImGui::SetWindowFontScale(0.75f);
   ImGui::TextColored(kText, "%s · %s", s.device.c_str(), s.name.c_str());
   ImGui::SetWindowFontScale(1.0f); ImGui::PopFont();
+  if (modalCloseX()) { ImGui::CloseCurrentPopup(); ImGui::EndPopup(); return; }
   ImGui::TextColored(kDim, "%s — %s", tr(S::Detail24h), tr(S::DetailHint));
   ImGui::SameLine(ImGui::GetWindowWidth() - 120);
   if (ImGui::Button(tr(S::Close), ImVec2(100, 0)) || !open) { ImGui::CloseCurrentPopup(); }
@@ -1495,32 +1508,37 @@ void UiMain::drawSensorDetailModal() {
            tr(S::Max), s.decimals, s.mx);
 
   static float xs[kHistN];
-  for (int i = 0; i < kHistN; ++i) xs[i] = (i - (kHistN - 1)) * (24.0f / (kHistN - 1));
+  for (int i = 0; i < n; ++i) xs[i] = (i - (n - 1)) * (kBucketSec / 3600.0f);  // eixo X em horas (0 = agora)
   const float pad = std::max(1.0f, (s.mx - s.mn) * 0.2f);
 
-  // Picos locais: os 3 maiores separados por >= 12 amostras (1h)
-  std::vector<int> idx(kHistN);
+  // Picos locais: os 3 maiores, separados por pelo menos 2 h para os rótulos não se sobreporem
+  constexpr int kPeakGap = 2 * 3600 / kBucketSec;
+  std::vector<int> idx(n);
   std::iota(idx.begin(), idx.end(), 0);
+  idx.erase(std::remove_if(idx.begin(), idx.end(), [&](int i) { return std::isnan(s.hist[i]); }), idx.end());
   std::sort(idx.begin(), idx.end(), [&](int a, int b) { return s.hist[a] > s.hist[b]; });
   std::vector<int> peaks;
   for (int i : idx) {
     if (peaks.size() >= 3) break;
-    bool far = true;
-    for (int p : peaks) if (std::abs(p - i) < 12) far = false;
-    if (far) peaks.push_back(i);
+    bool isFar = true;
+    for (int p : peaks) if (std::abs(p - i) < kPeakGap) isFar = false;
+    if (isFar) peaks.push_back(i);
   }
 
+  // O ImPlot guarda os limites por ID: um ID por sensor evita herdar o eixo Y do gráfico anterior.
+  ImGui::PushID(detailSensor_);
+  const double spanH = std::max(1.0 / 6.0, n * (kBucketSec / 3600.0));
   if (ImPlot::BeginPlot("##big", ImVec2(-1, -1), ImPlotFlags_Crosshairs | ImPlotFlags_NoLegend)) {
     ImPlot::SetupAxes(tr(S::HoursAgo), s.unit);
-    ImPlot::SetupAxisLimits(ImAxis_X1, -24, 0, ImPlotCond_Once);
+    ImPlot::SetupAxisLimits(ImAxis_X1, -spanH, 0, ImPlotCond_Once);
     ImPlot::SetupAxisLimits(ImAxis_Y1, s.mn - pad, s.mx + pad, ImPlotCond_Once);
-    ImPlot::SetupAxisLimitsConstraints(ImAxis_X1, -24, 0);
+    ImPlot::SetupAxisLimitsConstraints(ImAxis_X1, -spanH, 0);
     ImPlot::SetupAxisFormat(ImAxis_X1, "%g h");
     const ImVec4 lc = kCyan;
     ImPlot::SetNextFillStyle(lc, 0.15f);
-    ImPlot::PlotShaded("##fill", xs, s.hist.data(), kHistN, s.mn - pad);
+    ImPlot::PlotShaded("##fill", xs, s.hist.data(), n, s.mn - pad);
     ImPlot::SetNextLineStyle(lc, 2.0f);
-    ImPlot::PlotLine("##line", xs, s.hist.data(), kHistN);
+    ImPlot::PlotLine("##line", xs, s.hist.data(), n);
     if (warn > 0) { double v = warn; ImPlot::SetNextLineStyle(kAmber, 1.0f); ImPlot::PlotInfLines("##warn", &v, 1, ImPlotInfLinesFlags_Horizontal); }
     if (crit > 0) { double v = crit; ImPlot::SetNextLineStyle(kRed, 1.0f); ImPlot::PlotInfLines("##crit", &v, 1, ImPlotInfLinesFlags_Horizontal); }
 
@@ -1534,13 +1552,14 @@ void UiMain::drawSensorDetailModal() {
     }
     if (ImPlot::IsPlotHovered()) {  // inspeção por cursor
       ImPlotPoint m = ImPlot::GetPlotMousePos();
-      int k = std::clamp(static_cast<int>(std::lround((m.x + 24.0) / 24.0 * (kHistN - 1))), 0, kHistN - 1);
+      int k = std::clamp(static_cast<int>(std::lround(m.x * 3600.0 / kBucketSec + n - 1)), 0, n - 1);
       ImGui::BeginTooltip();
-      monoText(kText, "%.1f h  →  %.*f %s", xs[k], s.decimals, s.hist[k], s.unit);
+      monoText(kText, "%.2f h  →  %.*f %s", xs[k], s.decimals, s.hist[k], s.unit);
       ImGui::EndTooltip();
     }
     ImPlot::EndPlot();
   }
+  ImGui::PopID();
   ImGui::EndPopup();
 }
 

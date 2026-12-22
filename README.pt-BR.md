@@ -205,7 +205,7 @@ Testou em outra máquina? Abra um **[Relato de hardware](https://github.com/vhpo
 
 ## Documentação e Arquitetura
 - **[Guia de Continuidade para Agentes de IA](AI_HANDOFF.md)**
-- **[Protótipo de UI (ImGui, dados simulados)](ui-prototype/README.md)**
+- **[Prévia da nova interface (ImGui, sensores e eventos WHEA reais)](ui-prototype/README.md)**
 - **[Roadmap (Português)](ROADMAP.pt-BR.md)** | **[Roadmap (English)](ROADMAP.md)**
 - **[Histórico de Versões (CHANGELOG)](CHANGELOG.md)**
 - **[Licença (Apache-2.0)](LICENSE)** | **[Avisos de terceiros](THIRD_PARTY_NOTICES.md)**
