@@ -82,6 +82,7 @@ struct Settings {
   int pollingMs = 1000;
   bool csvRecording = false;
   bool minimizeToTray = true;
+  char exportDir[260] = "C:\\tmp";  // UTF-8: destino de relatórios, CSV e telemetria
 };
 
 struct HardwareState;  // handles de PDH, PawnIO, ADL, NVML (telemetry.cpp)

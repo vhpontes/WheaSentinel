@@ -6,8 +6,17 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <numeric>
+#include <string>
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#include <shobjidl.h>
 
 #include "export.hpp"
 #include "i18n.hpp"
@@ -30,6 +39,53 @@ const ImVec4 kGreen   = rgb(0x2EA043);
 const ImVec4 kAmber   = rgb(0xD29922);
 const ImVec4 kRed     = rgb(0xF85149);
 const ImVec4 kCyan    = rgb(0x58A6FF);
+
+// ---- Pasta de exportação: seletor do Windows e "abrir pasta" ----------------------------------
+std::wstring toWide(const std::string& u8) {
+  const int n = MultiByteToWideChar(CP_UTF8, 0, u8.c_str(), -1, nullptr, 0);
+  std::wstring w(n > 0 ? n - 1 : 0, L'\0');
+  if (n > 1) MultiByteToWideChar(CP_UTF8, 0, u8.c_str(), -1, &w[0], n);
+  return w;
+}
+
+// Abre o seletor de pastas do Windows. Retorna "" se cancelado.
+std::string pickFolder(const std::string& startDir) {
+  std::string result;
+  IFileOpenDialog* dlg = nullptr;
+  if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))) || !dlg) return result;
+  DWORD opts = 0;
+  dlg->GetOptions(&opts);
+  dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+  IShellItem* start = nullptr;
+  if (SUCCEEDED(SHCreateItemFromParsingName(toWide(startDir).c_str(), nullptr, IID_PPV_ARGS(&start))) && start) {
+    dlg->SetFolder(start);
+    start->Release();
+  }
+  if (SUCCEEDED(dlg->Show(GetActiveWindow()))) {
+    IShellItem* item = nullptr;
+    if (SUCCEEDED(dlg->GetResult(&item)) && item) {
+      PWSTR w = nullptr;
+      if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &w)) && w) {
+        const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+        if (n > 1) {
+          result.assign(n - 1, '\0');
+          WideCharToMultiByte(CP_UTF8, 0, w, -1, &result[0], n, nullptr, nullptr);
+        }
+        CoTaskMemFree(w);
+      }
+      item->Release();
+    }
+  }
+  dlg->Release();
+  return result;
+}
+
+void openFolder(const std::string& dir) {
+  std::error_code ec;
+  const auto d = std::filesystem::u8path(dir);
+  std::filesystem::create_directories(d, ec);  // abre mesmo que ainda não exista
+  ShellExecuteW(nullptr, L"open", toWide(dir).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
 
 ImFont* g_fontUi = nullptr;
 ImFont* g_fontMono = nullptr;
@@ -447,6 +503,7 @@ void UiMain::languagePicker(float width) {
         g_lang = L;
         SelectLangFonts();  // novos ponteiros de fonte valem a partir das próximas chamadas
         if (onLanguageChanged) onLanguageChanged();
+        data_.saveSettings();  // lembra o idioma escolhido
       }
       if (sel) ImGui::SetItemDefaultFocus();
     }
@@ -1342,9 +1399,52 @@ void UiMain::drawSettingsModal() {
   ImGui::Checkbox(tr(S::SetCsv), &s.csvRecording);
   ImGui::Checkbox(tr(S::SetToTray), &s.minimizeToTray);
   ImGui::Spacing();
+  ImGui::TextColored(kCyan, "%s", tr(S::SetExport));
+  ImGui::TextColored(kDim, "%s", tr(S::SetExportDir));
+  {
+    const float btnW = 110.0f;
+    ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - btnW - ImGui::GetStyle().ItemSpacing.x));
+    ImGui::InputText("##exportDir", s.exportDir, sizeof s.exportDir);
+    ImGui::SameLine();
+    if (ImGui::Button(tr(S::SetBrowse), ImVec2(btnW, 0))) {
+      const std::string picked = pickFolder(s.exportDir);
+      if (!picked.empty()) std::snprintf(s.exportDir, sizeof s.exportDir, "%s", picked.c_str());
+    }
+    SetExportDir(s.exportDir);  // vale na hora, sem esperar o botão Fechar
+    if (ImGui::Button(tr(S::SetOpenFolder))) openFolder(ExportDir());
+    ImGui::SameLine();
+    if (ImGui::Button(tr(S::SetDefaultDir))) std::snprintf(s.exportDir, sizeof s.exportDir, "%s", "C:\\tmp");
+    // Estado da pasta: só reavalia quando o texto muda e nunca cria a pasta enquanto se digita.
+    static std::string checked;
+    static bool exists = false, writable = false;
+    if (checked != ExportDir()) {
+      checked = ExportDir();
+      std::error_code ec;
+      exists = std::filesystem::is_directory(std::filesystem::u8path(checked), ec);
+      writable = exists && ExportDirWritable(checked, false);
+    }
+    if (exists) {
+      ImGui::SameLine();
+      ImGui::TextColored(writable ? kGreen : kRed, "%s", tr(writable ? S::SetDirOk : S::SetDirFail));
+    }
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextColored(kDim, "%s", tr(S::SetExportNote));
+    ImGui::PopTextWrapPos();
+  }
+
+  ImGui::Spacing();
   if (ImGui::Button(tr(S::Close), ImVec2(110, 0)) || !open) {
     data_.saveSettings();
     ImGui::CloseCurrentPopup();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button(tr(S::SetRestore))) {  // volta tudo ao padrão, menos URL do webhook e host do syslog
+    char url[sizeof s.webhookUrl], host[sizeof s.syslogHost];
+    std::memcpy(url, s.webhookUrl, sizeof url);
+    std::memcpy(host, s.syslogHost, sizeof host);
+    s = Settings{};
+    std::memcpy(s.webhookUrl, url, sizeof url);
+    std::memcpy(s.syslogHost, host, sizeof host);
   }
   ImGui::EndPopup();
 }
@@ -1388,9 +1488,9 @@ void UiMain::drawSensorDetailModal() {
   std::vector<int> peaks;
   for (int i : idx) {
     if (peaks.size() >= 3) break;
-    bool far = true;
-    for (int p : peaks) if (std::abs(p - i) < 12) far = false;
-    if (far) peaks.push_back(i);
+    bool isFar = true;
+    for (int p : peaks) if (std::abs(p - i) < 12) isFar = false;
+    if (isFar) peaks.push_back(i);
   }
 
   if (ImPlot::BeginPlot("##big", ImVec2(-1, -1), ImPlotFlags_Crosshairs | ImPlotFlags_NoLegend)) {

@@ -11,7 +11,9 @@
 namespace ws {
 namespace {
 
-const char* const kDir = "C:\\tmp";  // mesma pasta usada pelo WheaSentinel para logs e relatórios
+const char* const kDefaultDir = "C:\\tmp";  // mesma pasta usada pelo WheaSentinel para logs e relatórios
+std::string g_dir = kDefaultDir;
+std::filesystem::path dirPath() { return std::filesystem::u8path(g_dir); }
 const char* const kBom = "\xEF\xBB\xBF";
 
 std::string formatTime(std::time_t t, const char* fmt) {
@@ -43,14 +45,38 @@ std::string quoted(const std::string& v) {
 // Abre C:\tmp\<nome>_<data_hora><ext>; path recebe o caminho completo.
 std::ofstream openExport(const std::string& name, const char* ext, std::string& path) {
   std::error_code ec;
-  std::filesystem::create_directories(kDir, ec);
-  path = std::string(kDir) + "\\" + name + "_" + formatTime(std::time(nullptr), "%Y%m%d_%H%M%S") + ext;
-  std::ofstream f(path, std::ios::binary);
+  std::filesystem::create_directories(dirPath(), ec);
+  const auto fp = dirPath() / std::filesystem::u8path(name + "_" + formatTime(std::time(nullptr), "%Y%m%d_%H%M%S") + ext);
+  path = fp.u8string();
+  std::ofstream f(fp, std::ios::binary);
   if (f) f << kBom;
   return f;
 }
 
 }  // namespace
+
+void SetExportDir(const std::string& dir) {
+  std::string d = dir;
+  while (d.size() > 3 && (d.back() == '\\' || d.back() == '/')) d.pop_back();  // sem barra final (mantém "C:\\")
+  g_dir = d.empty() ? kDefaultDir : d;
+}
+std::string ExportDir() { return g_dir; }
+
+bool ExportDirWritable(const std::string& dir, bool create) {
+  if (dir.empty()) return false;
+  std::error_code ec;
+  const auto d = std::filesystem::u8path(dir);
+  if (create) std::filesystem::create_directories(d, ec);
+  if (ec || !std::filesystem::is_directory(d, ec)) return false;
+  const auto probe = d / L".wheasentinel_write_test";
+  {
+    std::ofstream f(probe, std::ios::binary);
+    if (!f) return false;
+    f << "x";
+  }
+  std::filesystem::remove(probe, ec);
+  return true;
+}
 
 const char* kindDesc(EventKind k) {
   switch (k) {
@@ -97,9 +123,10 @@ std::string ExportAuditCsv(const std::vector<const WheaEvent*>& rows, bool withD
 std::string ExportReportHtml(const std::vector<const WheaEvent*>& rows, const std::vector<Sensor>& sensors, bool simulated) {
   std::string path;
   std::error_code ec;
-  std::filesystem::create_directories(kDir, ec);
-  path = std::string(kDir) + "\\WheaSentinel_Report_" + formatTime(std::time(nullptr), "%Y%m%d_%H%M%S") + ".html";
-  std::ofstream f(path, std::ios::binary);
+  std::filesystem::create_directories(dirPath(), ec);
+  const auto fp = dirPath() / std::filesystem::u8path("WheaSentinel_Report_" + formatTime(std::time(nullptr), "%Y%m%d_%H%M%S") + ".html");
+  path = fp.u8string();
+  std::ofstream f(fp, std::ios::binary);
   if (!f) return "";
   auto esc = [](const std::string& v) {
     std::string o;

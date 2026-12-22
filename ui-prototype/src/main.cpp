@@ -143,6 +143,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }  // namespace
 
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int) {
+  CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // seletor de pastas das Configurações
   // Instância única
   HANDLE mtx = CreateMutexW(nullptr, TRUE, L"Local\\WheaSentinelUIPrototype");
   if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;

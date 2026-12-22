@@ -11,6 +11,7 @@
 #include <fstream>
 #include <sstream>
 
+#include "export.hpp"
 #include "i18n.hpp"
 #include "telemetry.hpp"
 
@@ -98,6 +99,12 @@ void Telemetry::loadSettings() {
   wchar_t url[160] = {0};
   GetPrivateProfileStringW(L"ui", L"webhookUrl", L"", url, 160, p.c_str());
   WideCharToMultiByte(CP_UTF8, 0, url, -1, s.webhookUrl, sizeof s.webhookUrl - 1, nullptr, nullptr);
+  wchar_t dir[260] = {0};
+  GetPrivateProfileStringW(L"ui", L"exportDir", L"", dir, 260, p.c_str());
+  if (dir[0]) WideCharToMultiByte(CP_UTF8, 0, dir, -1, s.exportDir, sizeof s.exportDir - 1, nullptr, nullptr);
+  SetExportDir(s.exportDir);
+  const int lang = num(L"lang", -1);  // idioma escolhido; ausente = o do Windows
+  if (lang >= 0 && lang < kLangCount) g_lang = static_cast<Lang>(lang);
 }
 
 void Telemetry::saveSettings() const {
@@ -118,6 +125,8 @@ void Telemetry::saveSettings() const {
   num(L"nvmeWarn", static_cast<int>(s.nvmeWarn));
   num(L"nvmeCrit", static_cast<int>(s.nvmeCrit));
   put(L"webhookUrl", wide(s.webhookUrl));
+  put(L"exportDir", wide(s.exportDir));
+  num(L"lang", static_cast<int>(g_lang));
 }
 
 // ---- Histórico de 24 h ---------------------------------------------------------
@@ -188,15 +197,17 @@ void Telemetry::writeCsv() {
   std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M:%S", &tmv);
   std::strftime(clock, sizeof clock, "%H%M%S", &tmv);
   // Arquivo novo ao abrir, ao virar o dia e quando o conjunto de colunas muda.
-  const bool fresh = csvPath_.empty() || csvDay_ != day || csvHead_ != head;
+  const bool fresh = csvPath_.empty() || csvDay_ != day || csvHead_ != head ||
+                     std::filesystem::u8path(csvPath_).parent_path() != std::filesystem::u8path(ExportDir());
   if (fresh) {
     std::error_code ec;
-    std::filesystem::create_directories(kDir, ec);
-    csvPath_ = std::string(kDir) + "\\WheaSentinel_Telemetry_" + day + "_" + clock + ".csv";
+    const auto dirp = std::filesystem::u8path(ExportDir());
+    std::filesystem::create_directories(dirp, ec);
+    csvPath_ = (dirp / std::filesystem::u8path(std::string("WheaSentinel_Telemetry_") + day + "_" + clock + ".csv")).u8string();
     csvDay_ = day;
     csvHead_ = head;
   }
-  std::ofstream f(csvPath_, std::ios::binary | std::ios::app);
+  std::ofstream f(std::filesystem::u8path(csvPath_), std::ios::binary | std::ios::app);
   if (!f) return;
   if (fresh) f << "\xEF\xBB\xBF" << head << "\r\n";
   f << stamp;

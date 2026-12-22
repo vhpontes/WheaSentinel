@@ -117,6 +117,15 @@ inline const char* langLabel(Lang l) {
   X(SetPolling, "Intervalo de amostragem", "Sampling interval", "Intervalo de muestreo", "Intervalle d'échantillonnage", "Abtastintervall", "采样间隔", "サンプリング間隔", "Интервал опроса") \
   X(SetCsv, "Gravar telemetria em CSV", "Record telemetry to CSV", "Grabar telemetría en CSV", "Enregistrer la télémétrie en CSV", "Telemetrie als CSV aufzeichnen", "将遥测记录为 CSV", "テレメトリを CSV に記録", "Записывать телеметрию в CSV") \
   X(SetToTray, "Minimizar para a bandeja ao fechar", "Minimize to tray on close", "Minimizar a la bandeja al cerrar", "Réduire dans la zone de notification à la fermeture", "Beim Schließen in den Infobereich minimieren", "关闭时最小化到托盘", "閉じるときにトレイへ最小化", "Сворачивать в трей при закрытии") \
+  X(SetExport, "Exportações", "Exports", "Exportaciones", "Exportations", "Exporte", "导出", "エクスポート", "Экспорт") \
+  X(SetExportDir, "Pasta de destino (relatórios, CSV, telemetria)", "Destination folder (reports, CSV, telemetry)", "Carpeta de destino (informes, CSV, telemetría)", "Dossier de destination (rapports, CSV, télémétrie)", "Zielordner (Berichte, CSV, Telemetrie)", "目标文件夹（报告、CSV、遥测）", "保存先フォルダー（レポート、CSV、テレメトリ）", "Папка назначения (отчёты, CSV, телеметрия)") \
+  X(SetBrowse, "Procurar...", "Browse...", "Examinar...", "Parcourir...", "Durchsuchen...", "浏览...", "参照...", "Обзор...") \
+  X(SetOpenFolder, "Abrir pasta", "Open folder", "Abrir carpeta", "Ouvrir le dossier", "Ordner öffnen", "打开文件夹", "フォルダーを開く", "Открыть папку") \
+  X(SetDefaultDir, "Padrão", "Default", "Predeterminada", "Par défaut", "Standard", "默认", "既定", "По умолчанию") \
+  X(SetDirOk, "Pasta gravável", "Folder is writable", "Carpeta con permiso de escritura", "Dossier accessible en écriture", "Ordner ist beschreibbar", "文件夹可写入", "フォルダーに書き込めます", "Папка доступна для записи") \
+  X(SetDirFail, "Não foi possível gravar nesta pasta", "Cannot write to this folder", "No se puede escribir en esta carpeta", "Impossible d'écrire dans ce dossier", "In diesen Ordner kann nicht geschrieben werden", "无法写入此文件夹", "このフォルダーには書き込めません", "Не удаётся записать в эту папку") \
+  X(SetExportNote, "O histórico de 24h continua em C:\\tmp. Se a pasta não existir, ela é criada ao exportar.", "The 24h history stays in C:\\tmp. A missing folder is created on export.", "El historial de 24h sigue en C:\\tmp. Si la carpeta no existe, se crea al exportar.", "L'historique de 24 h reste dans C:\\tmp. Un dossier absent est créé à l'export.", "Der 24-h-Verlauf bleibt in C:\\tmp. Ein fehlender Ordner wird beim Export angelegt.", "24 小时历史仍保存在 C:\\tmp。文件夹不存在时会在导出时创建。", "24 時間の履歴は C:\\tmp に残ります。フォルダーがない場合はエクスポート時に作成されます。", "История за 24 ч остаётся в C:\\tmp. Отсутствующая папка создаётся при экспорте.") \
+  X(SetRestore, "Restaurar padrões", "Restore defaults", "Restaurar valores predeterminados", "Rétablir les valeurs par défaut", "Standardwerte wiederherstellen", "恢复默认设置", "既定値に戻す", "Сбросить настройки") \
   X(SetCpu, "CPU", "CPU", "CPU", "CPU", "CPU", "CPU", "CPU", "CPU") \
   X(SetGpu, "GPU", "GPU", "GPU", "GPU", "GPU", "GPU", "GPU", "GPU") \
   X(SetNvme, "NVMe", "NVMe", "NVMe", "NVMe", "NVMe", "NVMe", "NVMe", "NVMe") \
