@@ -20,3 +20,4 @@ Este diretório documenta as principais decisões de arquitetura do **WheaSentin
 | [ADR-014](ADR-014-pacote-de-evidencias-de-compliance.md) | Pacote de Evidências de Compliance como ZIP Armazenado e Autoverificável | Aceito |
 | [ADR-015](ADR-015-interface-e-instalador-multilingues.md) | Interface e Instalador Multilíngues (PT-BR, EN, ES, FR, DE, ZH, JA, RU) | Aceito |
 | [ADR-016](ADR-016-deteccao-de-throttling-da-gpu-nvidia-via-nvml.md) | Detecção de Throttling Térmico da GPU NVIDIA via NVML | Proposto |
+| [ADR-017](ADR-017-prototipo-de-interface-imgui-com-telemetria-real.md) | Protótipo de Interface Dear ImGui com Telemetria Real (`ui-prototype/`) | Aceito |
