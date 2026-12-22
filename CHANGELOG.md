@@ -11,6 +11,8 @@ All notable changes to **WheaSentinel** are documented in this file.
 - **Short README translations** (install, flags, troubleshooting) in Spanish, French, German, Simplified Chinese, Japanese and Russian under `docs/i18n/`, linked from `README.md` and `README.pt-BR.md`. The full documentation stays in EN / PT-BR.
 
 - **`UI language screenshots` workflow** (manual, Windows runner): builds the app and the installer, opens the panel, the Settings modal and the setup prompt in each of the 8 languages and publishes the PNGs to the `ui-screenshots-output` branch. It caught and fixed clipped labels (FR / DE / RU buttons, Settings retention label and Save button) and a single `&` swallowed as an accelerator in the EN / DE group titles.
+- **NVIDIA GPU thermal throttling detection:** the discrete NVIDIA GPU's current clock throttle reasons are read through NVML (`nvmlDeviceGetCurrentClocksEventReasons`, or `nvmlDeviceGetCurrentClocksThrottleReasons` on older drivers). HW slowdown (`0x08`), SW thermal slowdown (`0x20`) and HW thermal slowdown (`0x40`) raise a new orange marker (history `Events` bit `8`), a hover line *GPU thermal throttling* in the expanded chart and `THROTTLE` entries (WARN start / INFO end with duration) in the daily event log. Power brake, power caps and idle are not counted. AMD GPUs (ADL) are not covered. See ADR-016.
+- Intel CPU PROCHOT detection (v2.1.0) is unchanged. AMD Ryzen CPU throttling is still not detected: no validated public register (see ADR-016).
 
 ### Changed
 - UI fonts are created per language (Segoe UI; Microsoft YaHei UI for ZH, Yu Gothic UI for JA) and swapped at runtime when the language changes.

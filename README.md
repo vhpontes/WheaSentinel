@@ -57,10 +57,11 @@ Each monitored item has a chart of the current day underneath it, from **0h to 2
 
 - **Resolution:** one point per minute (1,440 per day) storing the average and the peak, so short spikes are not lost.
 - **Markers:** dashed red line at the alert threshold from `config.ini`; vertical columns where a **WHEA ID 17** (red), a **critical event** (purple) or **CPU thermal throttling / PROCHOT** (orange, Intel) happened; a blue line marks *now*. The top-right corner shows today's peak (red when it crossed the threshold).
-- **History file:** every completed minute is appended to `C:\tmp\WheaSentinel_History_YYYYMMDD.csv` (plain CSV with `_Avg` / `_Max` columns and an `Events` bitmask: `1` WHEA, `2` critical, `4` throttling). The file is reloaded at startup, so closing or restarting the app keeps the day's chart. A new day starts at midnight.
+- **History file:** every completed minute is appended to `C:\tmp\WheaSentinel_History_YYYYMMDD.csv` (plain CSV with `_Avg` / `_Max` columns and an `Events` bitmask: `1` WHEA, `2` critical, `4` CPU throttling, `8` GPU throttling). The file is reloaded at startup, so closing or restarting the app keeps the day's chart. A new day starts at midnight.
 - **Expanded view (v2.2.0):** click any chart (the cursor turns into a hand) to open it in a large, resizable window with value and time axes and the day's average and peak. Hover to read the exact minute (time, average, peak, second series, events); use the **mouse wheel** to zoom the time axis from 24h down to 30 minutes, **drag** to pan, **double-click** to see the whole day again and **Esc** to close. **◀ / ▶ / Today** (or the arrow keys) show previous days from the history CSV files.
 - **On / off:** `[Display] ShowDayCharts` or the **24h charts under each item** checkbox in the Settings modal. Charts are always hidden in OSD mode; the panel grows to fit them.
-- **Throttling detection (Intel):** reads the *current* thermal-status and PROCHOT bits (0 and 2) of `IA32_THERM_STATUS` (per core) and `IA32_PACKAGE_THERM_STATUS`. While asserted, the CPU thermometer title shows `| PROCHOT`. AMD Ryzen has no equivalent public register, so no throttling marker is shown there.
+- **Throttling detection (Intel):** reads the *current* thermal-status and PROCHOT bits (0 and 2) of `IA32_THERM_STATUS` (per core) and `IA32_PACKAGE_THERM_STATUS`. While asserted, the CPU thermometer title shows `| PROCHOT`. AMD Ryzen has no equivalent public register, so no CPU throttling marker is shown there.
+- **GPU throttling detection (NVIDIA, unreleased):** reads the current clock throttle reasons through NVML. Hardware slowdown, software thermal slowdown and hardware thermal slowdown draw an orange marker (history `Events` bit `8`, hover text *GPU thermal throttling*) and log `THROTTLE` entries. Power brake and power caps are ignored. AMD GPUs are not covered.
 
 ## Daily Event Log (v2.3.0)
 Up to v2.2.x, `C:\tmp\historico_erros.log` only received a line when a WHEA ID 17 or Level 1 event happened *while the app was running*. Events raised while it was closed (typically the `Kernel-Power 41` after a crash) were skipped at the next start, and the Compliance report only listed the current session, so the history looked reset on every launch.
@@ -181,7 +182,7 @@ Run WheaSentinel **as Administrator**. Without elevation the kernel sensors (CPU
 | File | Content |
 | :--- | :--- |
 | `config.ini` next to the `.exe`, otherwise `C:\tmp\whea_config.ini` | All settings |
-| `C:\tmp\WheaSentinel_History_YYYYMMDD.csv` | Per-minute average / peak of every series and the event bitmask (`1` WHEA, `2` critical, `4` throttling) used by the 24h charts |
+| `C:\tmp\WheaSentinel_History_YYYYMMDD.csv` | Per-minute average / peak of every series and the event bitmask (`1` WHEA, `2` critical, `4` CPU throttling, `8` GPU throttling) used by the 24h charts |
 | `C:\tmp\WheaSentinel_Telemetry_YYYYMMDD.csv` | Continuous telemetry when **CSV** is enabled |
 | `C:\tmp\WheaSentinel_Compliance_YYYYMMDD_HHMMSS.html` | Compliance report with SHA-256 seal |
 | `C:\tmp\WheaSentinel_Evidence_<HOST>_YYYYMMDD_HHMMSS.zip` (+ `.zip.sha256`) | Compliance evidence bundle (v2.4.0), see [Compliance Evidence Bundle](#compliance-evidence-bundle-v240) |

@@ -758,6 +758,8 @@ typedef int (*PFN_nvmlDeviceGetCount_v2)(unsigned int* deviceCount);
 typedef int (*PFN_nvmlDeviceGetHandleByIndex_v2)(unsigned int index, void** device);
 typedef int (*PFN_nvmlDeviceGetName)(void* device, char* name, unsigned int length);
 typedef int (*PFN_nvmlDeviceGetTemperature)(void* device, int sensorType, unsigned int* temp);
+// v2.5.0: current clock throttle reasons (bitmask). Renamed "ClocksEventReasons" in newer NVML; both are tried.
+typedef int (*PFN_nvmlDeviceGetThrottleReasons)(void* device, unsigned long long* reasons);
 
 HMODULE g_hNvmlDll = NULL;
 PFN_nvmlInit_v2 g_nvmlInit = NULL;
@@ -766,6 +768,10 @@ PFN_nvmlDeviceGetCount_v2 g_nvmlGetCount = NULL;
 PFN_nvmlDeviceGetHandleByIndex_v2 g_nvmlGetHandle = NULL;
 PFN_nvmlDeviceGetName g_nvmlGetName = NULL;
 PFN_nvmlDeviceGetTemperature g_nvmlGetTemp = NULL;
+PFN_nvmlDeviceGetThrottleReasons g_nvmlGetThrottle = NULL;
+// v2.5.0: NVIDIA GPU thermal slowdown currently asserted (NVML clock throttle reasons)
+bool g_gpuThrottling = false;
+bool g_gpuThrottleSupported = false;
 void* g_nvmlDevice = NULL;
 
 enum class GpuThermBackend { None, AMD_ADL, NVIDIA_NVML };
@@ -832,6 +838,8 @@ bool InitNvidiaNvml() {
     g_nvmlGetHandle= (PFN_nvmlDeviceGetHandleByIndex_v2)GetProcAddress(g_hNvmlDll, "nvmlDeviceGetHandleByIndex_v2");
     g_nvmlGetName  = (PFN_nvmlDeviceGetName)GetProcAddress(g_hNvmlDll, "nvmlDeviceGetName");
     g_nvmlGetTemp  = (PFN_nvmlDeviceGetTemperature)GetProcAddress(g_hNvmlDll, "nvmlDeviceGetTemperature");
+    g_nvmlGetThrottle = (PFN_nvmlDeviceGetThrottleReasons)GetProcAddress(g_hNvmlDll, "nvmlDeviceGetCurrentClocksEventReasons");
+    if (!g_nvmlGetThrottle) g_nvmlGetThrottle = (PFN_nvmlDeviceGetThrottleReasons)GetProcAddress(g_hNvmlDll, "nvmlDeviceGetCurrentClocksThrottleReasons");
 
     if (!g_nvmlInit || !g_nvmlGetCount || !g_nvmlGetHandle || !g_nvmlGetTemp) {
         FreeLibrary(g_hNvmlDll); g_hNvmlDll = NULL; return false;
@@ -881,6 +889,20 @@ bool ReadDiscreteGpuTemp(double& outTemp) {
         }
     }
     return false;
+}
+
+// v2.5.0: NVIDIA only (NVML). Thermal slowdown = HW slowdown (0x08), SW thermal slowdown (0x20)
+// or HW thermal slowdown (0x40). Power brake (0x80), power caps and idle are NOT counted.
+// The function is optional: if NVML does not export it, g_gpuThrottleSupported stays false.
+void ReadGpuThrottle() {
+    g_gpuThrottling = false;
+    g_gpuThrottleSupported = false;
+    if (g_gpuBackend != GpuThermBackend::NVIDIA_NVML || !g_nvmlDevice || !g_nvmlGetThrottle) return;
+    unsigned long long reasons = 0;
+    if (g_nvmlGetThrottle(g_nvmlDevice, &reasons) != 0) return;
+    g_gpuThrottleSupported = true;
+    const unsigned long long THERMAL_MASK = 0x08ULL | 0x20ULL | 0x40ULL;
+    g_gpuThrottling = (reasons & THERMAL_MASK) != 0;
 }
 
 void ShutdownGpuTelemetry() {
@@ -2152,7 +2174,7 @@ enum HistSlot {
     HS_NVME0, HS_NVME_LAST = HS_NVME0 + 7, HS_COUNT
 };
 const int HIST_MINUTES = 1440;
-const BYTE HIST_EV_WHEA = 0x01, HIST_EV_CRIT = 0x02, HIST_EV_THROTTLE = 0x04;
+const BYTE HIST_EV_WHEA = 0x01, HIST_EV_CRIT = 0x02, HIST_EV_THROTTLE = 0x04, HIST_EV_GPU_THROTTLE = 0x08;
 
 struct HistMinute {
     float sum[HS_COUNT];
@@ -2660,6 +2682,7 @@ struct ChartDetailText {
     const wchar_t* evWhea;
     const wchar_t* evCrit;
     const wchar_t* evThrottle;
+    const wchar_t* evGpuThrottle;
     const wchar_t* threshold;
 };
 
@@ -2675,6 +2698,7 @@ const ChartDetailText CHARTDET_PT = {
     L"WHEA PCIe (ID 17)",
     L"Evento cr\u00edtico",
     L"Throttling / PROCHOT",
+    L"Throttling t\u00e9rmico da GPU",
     L"limiar"
 };
 
@@ -2690,6 +2714,7 @@ const ChartDetailText CHARTDET_EN = {
     L"WHEA PCIe (ID 17)",
     L"Critical event",
     L"Throttling / PROCHOT",
+    L"GPU thermal throttling",
     L"threshold"
 };
 
@@ -3077,6 +3102,7 @@ void PaintChartWindow(HWND hwnd) {
         if (m.events & HIST_EV_WHEA)     lines.push_back(t.evWhea);
         if (m.events & HIST_EV_CRIT)     lines.push_back(t.evCrit);
         if (m.events & HIST_EV_THROTTLE) lines.push_back(t.evThrottle);
+        if (m.events & HIST_EV_GPU_THROTTLE) lines.push_back(t.evGpuThrottle);
 
         SelectObject(hdc, g_fontSmall);
         int boxW = 0;
@@ -3097,7 +3123,7 @@ void PaintChartWindow(HWND hwnd) {
         FrameRect(hdc, &rb, brEdge);
         DeleteObject(brEdge);
         for (size_t i = 0; i < lines.size(); ++i) {
-            bool isEvent = (lines[i] == t.evWhea || lines[i] == t.evCrit || lines[i] == t.evThrottle);
+            bool isEvent = (lines[i] == t.evWhea || lines[i] == t.evCrit || lines[i] == t.evThrottle || lines[i] == t.evGpuThrottle);
             SetTextColor(hdc, i == 0 ? COL_BLUE : (isEvent ? COL_ORANGE : COL_TEXT));
             TextOutW(hdc, bx + 8, by + 5 + (int)i * 16, lines[i].c_str(), (int)lines[i].size());
         }
@@ -4477,6 +4503,8 @@ ULONGLONG g_thermLogStartMs = 0;
 double g_thermLogPeakCpu = 0.0, g_thermLogPeakGpu = 0.0, g_thermLogPeakNvme = 0.0;
 bool g_throttleLogActive = false;
 ULONGLONG g_throttleLogStartMs = 0;
+bool g_gpuThrottleLogActive = false;
+ULONGLONG g_gpuThrottleLogStartMs = 0;
 
 std::wstring FormatDurationW(ULONGLONG ms) {
     ULONGLONG s = ms / 1000;
@@ -4525,6 +4553,17 @@ void LogThermalAndThrottleEdges(bool isOverheating, double maxNvmeCur) {
         g_throttleLogActive = false;
         LogEvent(L"INFO", L"THROTTLE", L"CPU throttling / PROCHOT cleared after " + FormatDurationW(now - g_throttleLogStartMs));
     }
+
+    if (g_gpuThrottling && !g_gpuThrottleLogActive) {
+        g_gpuThrottleLogActive = true;
+        g_gpuThrottleLogStartMs = now;
+        wchar_t msg[160];
+        swprintf_s(msg, L"GPU thermal throttling active | GPU %.0f C (%s)", gpuNow, g_discreteGpuShortName.c_str());
+        LogEvent(L"WARN", L"THROTTLE", msg);
+    } else if (!g_gpuThrottling && g_gpuThrottleLogActive) {
+        g_gpuThrottleLogActive = false;
+        LogEvent(L"INFO", L"THROTTLE", L"GPU thermal throttling cleared after " + FormatDurationW(now - g_gpuThrottleLogStartMs));
+    }
 }
 
 void TickMonitor() {
@@ -4541,6 +4580,7 @@ void TickMonitor() {
         g_gpuThermOnline = false;
     }
 
+    ReadGpuThrottle();
     PollAllStorageDrives();
     UpdateCpuAndRam();
     UpdatePdhCounters();
@@ -4550,6 +4590,7 @@ void TickMonitor() {
     if (g_novosWhea > wheaBefore) newEvents |= HIST_EV_WHEA;
     if (g_novosCrit > critBefore) newEvents |= HIST_EV_CRIT;
     if (g_cpuThrottling) newEvents |= HIST_EV_THROTTLE;
+    if (g_gpuThrottling) newEvents |= HIST_EV_GPU_THROTTLE;
     RecordDayHistory(newEvents);
     RelayoutDayChartsIfNeeded(g_hwndMain);
     if (g_hwndChart && DetailIsToday()) InvalidateRect(g_hwndChart, NULL, FALSE);

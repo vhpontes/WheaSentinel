@@ -35,6 +35,7 @@
    - One bucket per minute (average + peak) per series, appended to `C:\tmp\WheaSentinel_History_YYYYMMDD.csv` and reloaded at startup; charts drawn with GDI under each item (`DrawDayChart`), toggled by `[Display] ShowDayCharts`, hidden in OSD mode.
    - Click any chart to open the expanded window (`ShowChartDetail`, see ADR-012): hover read-out, mouse-wheel zoom, drag-to-pan, previous days from the history CSV.
    - Intel throttling / PROCHOT from current bits 0 and 2 of `IA32_THERM_STATUS` / `IA32_PACKAGE_THERM_STATUS` (`g_cpuThrottling`); not available on AMD.
+   - NVIDIA GPU thermal slowdown (unreleased, ADR-016): `ReadGpuThrottle()` reads NVML throttle reasons (masks `0x08 | 0x20 | 0x40`) into `g_gpuThrottling`, history bit `HIST_EV_GPU_THROTTLE = 0x08`.
 8. **Compliance Evidence Bundle (v2.4.0, see ADR-014):**
    - `ExportComplianceBundle()` (panel **Compliance** button menu or tray **Export Evidence Bundle (ZIP)**) writes `C:\tmp\WheaSentinel_Evidence_<HOST>_YYYYMMDD_HHMMSS.zip` + `.zip.sha256`: `compliance_report.html` (from `BuildComplianceHtml()`), `bundle.json` (schema `wheasentinel.evidence-bundle/1`), `telemetry_slice.csv`, `history/*.csv`, `event_logs/WheaSentinel_Events_*.log`, `event_log.xml` (`CollectFilteredEventLog()`: WHEA-Logger, Kernel-Power 41, BugCheck 1001, Level 1), `whea_ignore.txt`, `SHA256SUMS.txt`.
    - Window from `[Compliance] BundleHours` (1–168, default 24, in the Settings modal). The ZIP is built in memory in stored mode (`BuildStoredZip()`, CRC-32, UTF-8 names, no ZIP64) to avoid zlib / COM dependencies.

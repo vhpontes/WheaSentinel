@@ -19,3 +19,4 @@ Este diretório documenta as principais decisões de arquitetura do **WheaSentin
 | [ADR-013](ADR-013-log-de-eventos-diario-e-aba-no-compliance.md) | Arquivos de Log de Eventos Diários com Retenção e Aba "Event Log" no Relatório de Compliance | Aceito |
 | [ADR-014](ADR-014-pacote-de-evidencias-de-compliance.md) | Pacote de Evidências de Compliance como ZIP Armazenado e Autoverificável | Aceito |
 | [ADR-015](ADR-015-interface-e-instalador-multilingues.md) | Interface e Instalador Multilíngues (PT-BR, EN, ES, FR, DE, ZH, JA, RU) | Aceito |
+| [ADR-016](ADR-016-deteccao-de-throttling-da-gpu-nvidia-via-nvml.md) | Detecção de Throttling Térmico da GPU NVIDIA via NVML | Proposto |
