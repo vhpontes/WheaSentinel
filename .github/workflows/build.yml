@@ -155,7 +155,7 @@ jobs:
 
       - name: Attest SBOM for WheaSentinel.exe
         if: github.ref_type == 'tag'
-        uses: actions/attest-sbom@v2
+        uses: actions/attest-sbom@v4
         with:
           subject-path: dist/WheaSentinel.exe
           sbom-path: dist/WheaSentinel.sbom.cdx.json
